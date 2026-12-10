@@ -19,6 +19,7 @@ controlscreen_settings.json
 # Home Assistant runtime files (keep configuration.yaml)
 docker/ha-config/.storage/
 docker/ha-config/.cloud/
+docker/ha-config/.cache/
 docker/ha-config/.HA_VERSION
 docker/ha-config/home-assistant.log*
 docker/ha-config/home-assistant_v2.db*
