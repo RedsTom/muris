@@ -1,40 +1,41 @@
 # Muris
 
-**Tableau de bord mural tactile Home Assistant** en C++17 et **LVGL 9** (1280×800 paysage), conçu pour la carte **Guition JC8012P4A1C-I-W-Y** (ESP32-P4 + ESP32-C6) et livré avec un **simulateur Windows (SDL2)** complet connecté à Home Assistant en WebSocket (`ws://` et `wss://`).
+**Touch-screen wall dashboard for Home Assistant** built with **C++17** and **LVGL 9** (1280×800 landscape), targeting the **Guition JC8012P4A1C-I-W-Y** (ESP32-P4 + ESP32-C6) and shipping with a full **Windows simulator (SDL2)** connected to Home Assistant over WebSocket (`ws://` and `wss://`).
 
 ---
 
-## Aperçu
+## Screenshots
 
-| Écran d'accueil | Panneau de contrôle |
+| Home Screen | Control Panel |
 | :---: | :---: |
-| ![Accueil](docs/screenshots/01-accueil.png) | ![Panneau de contrôle](docs/screenshots/02-panneau-controle.png) |
+| ![Home](docs/screenshots/01-accueil.png) | ![Control Panel](docs/screenshots/02-panneau-controle.png) |
 
-| Températures & Humidité | Météo & Prévisions |
+| Temperatures & Humidity | Weather & Forecasts |
 | :---: | :---: |
-| ![Températures](docs/screenshots/03-temperatures.png) | ![Météo](docs/screenshots/04-meteo.png) |
+| ![Temperatures](docs/screenshots/03-temperatures.png) | ![Weather](docs/screenshots/04-meteo.png) |
 
-| Énergie (Électricité & Eau) | Paramètres |
+| Energy (Electricity & Water) | Settings |
 | :---: | :---: |
-| ![Énergie](docs/screenshots/05-energie.png) | ![Paramètres](docs/screenshots/06-parametres.png) |
+| ![Energy](docs/screenshots/05-energie.png) | ![Settings](docs/screenshots/06-parametres.png) |
 
 ---
 
-## Fonctionnalités
+## Features
 
-- **Découverte 100 % dynamique Home Assistant** : récupération automatique des pièces (`area_registry`, `device_registry`, `entity_registry`) et des entités (`get_states` + `state_changed` en temps réel), sans aucune entité codée en dur.
-- **Écran d'accueil dynamique** : horloge et date en français, paysage de montagnes adaptatif (jour, nuit, pluie/orage, neige) et widget météo configuré.
-- **Panneau de contrôle** : navigation par pièces, filtres dynamiques par catégorie (*Lumières*, *Volets*, *Alarmes*, *Aspirateurs*), action rapide *Tout éteindre*.
-- **Contrôle fin par appui long (modales)** :
-  - **Lumières** : variateur de luminosité `0–100 %` et raccourcis.
-  - **Volets** : slider `0–100 %`, préréglages (`0–100 %`) et `Ouvrir / Stop / Fermer`.
-  - **Thermostats** : slider de consigne et sélection de tous les modes HVAC et préréglages disponibles.
-  - **Alarme** : pavé numérique PIN tactile pour désarmer.
-  - **Aspirateurs robots** : sélection multi-pièces et lancement ciblé.
-- **Onglet Températures & Humidité** : regroupement par thermostats, températures et humidité, filtrage par pièce/type et tri (défaut, nom, valeur).
-- **Onglet Météo** *(masqué si non disponible)* : métriques actuelles complètes, prévisions heure par heure et jour par jour (`weather.get_forecasts`).
-- **Onglet Énergie** *(masqué si non configuré)* : découverte automatique via `energy/get_prefs` (`recorder/statistics_during_period`), navigation jour par jour, graphiques en barres heure par heure lorsqu'ils existent, et suivi des coûts (`EUR`).
-- **Paramètres complets & persistance** : masquage et **renommage personnalisé** des appareils avec clavier tactile, choix du capteur de température intérieure du header, réglage de la luminosité et mise en veille par overlay tactile, configuration Wi-Fi (scan + clavier AZERTY), reconnexion manuelle à Home Assistant.
+- **100% Dynamic Home Assistant Discovery**: automatically fetches areas (`area_registry`, `device_registry`, `entity_registry`) and entities (`get_states` + real-time `state_changed` events), with zero hardcoded IDs or room names.
+- **Adaptive Home Screen**: clock and date, dynamic mountain landscape (day, night, rain/storm, snow), and optional configured weather widget.
+- **Control Panel**: room navigation drawer, dynamic category filters (*Lights*, *Covers*, *Alarms*, *Vacuums*), and quick *Turn off all* action.
+- **Long-Press Detail Modals**:
+  - **Lights**: `0–100%` brightness slider and quick presets.
+  - **Covers**: `0–100%` position slider, presets (`0–100%`), and `Open / Stop / Close`.
+  - **Thermostats**: target temperature slider and all available HVAC modes & presets.
+  - **Alarm**: touch PIN keypad for disarming.
+  - **Robot Vacuums**: multi-room selection for targeted cleaning.
+- **Temperatures & Humidity Tab**: grouped by thermostats, temperatures, and humidity sensors, with room filtering, category filtering, and sorting (default, name, value).
+- **Weather Tab** *(hidden when unavailable)*: full current metrics plus hourly and daily forecasts (`weather.get_forecasts`).
+- **Energy Tab** *(hidden when unconfigured)*: automatic discovery via `energy/get_prefs` (`recorder/statistics_during_period`), day-by-day navigation, hourly bar charts when available, and daily cost tracking (`EUR`).
+- **Settings & Persistence**: hide/show and **custom-rename** devices with an on-screen keyboard, choose the header indoor temperature sensor, adjust brightness & auto-sleep touch wake overlay, Wi-Fi setup (scan + AZERTY/QWERTY keyboard), and manual Home Assistant reconnect.
+- **Compile-Time Localization**: choose French (`--lang=fr`, default) or English (`--lang=en`) at build time with zero runtime overhead.
 
 ---
 
@@ -42,79 +43,85 @@
 
 ```text
 ├── src/
-│   ├── platform/       # Interfaces abstraites (IHaClient, IWifiManager, IBacklight)
-│   ├── app/            # AppState, types métier, SettingsStore (persistance JSON/NVS)
-│   └── ui/             # Vues LVGL 9 (Dashboard, LockScreen, Weather, Energy, Settings, Modals)
-├── sim/                # Simulateur Windows (SDL2 + IXWebSocket/mbedTLS + .env)
-├── firmware/           # Squelette ESP-IDF v6.1+ (ESP32-P4 + JD9365 + GSL3680 + ESP-Hosted)
-└── docker/             # Environnement Home Assistant local de démonstration
+│   ├── platform/       # Abstract interfaces (IHaClient, IWifiManager, IBacklight)
+│   ├── app/            # AppState, domain types, SettingsStore (JSON/NVS), i18n.hpp
+│   └── ui/             # LVGL 9 views (Dashboard, LockScreen, Weather, Energy, Settings, Modals)
+├── sim/                # Windows simulator (SDL2 + IXWebSocket/mbedTLS + .env)
+├── firmware/           # ESP-IDF v6.1+ skeleton (ESP32-P4 + JD9365 + GSL3680 + ESP-Hosted)
+└── docker/             # Local Home Assistant test environment
 ```
 
 ---
 
-## Démarrage rapide (Simulateur Windows)
+## Quick Start (Windows Simulator)
 
-### 1. Prérequis
+### 1. Prerequisites
 
-- [mise](https://mise.jdx.dev/) (gère `xmake` automatiquement via `mise.toml`)
-- Compilateur C/C++ Windows (Visual Studio Build Tools / MSVC 2022)
+- [mise](https://mise.jdx.dev/) (automatically manages `xmake` via `mise.toml`)
+- Windows C/C++ compiler (Visual Studio Build Tools / MSVC 2022)
 
-### 2. Configuration `.env`
+### 2. Configure `.env`
 
-Copiez `.env.example` vers `.env` et renseignez votre instance Home Assistant :
+Copy `.env.example` to `.env` and set your Home Assistant credentials:
 
 ```env
 HA_URL=ws://localhost:8123/api/websocket
-# ou wss://mon-ha.exemple.fr/api/websocket (ajouter HA_TLS_INSECURE=1 si certificat auto-signé)
-HA_TOKEN=votre_token_longue_duree
-HA_WEATHER_ENTITY=weather.maison
+# or wss://my-ha.example.com/api/websocket (add HA_TLS_INSECURE=1 for self-signed certs)
+HA_TOKEN=your_long_lived_access_token
+HA_WEATHER_ENTITY=weather.home
 
-# Optionnel (auto-détecté depuis Home Assistant Énergie si omis)
-# HA_ENERGY_ELEC_ENTITY=sensor.linky_energie
-# HA_ENERGY_WATER_ENTITY=sensor.eau_jour
+# Optional (auto-discovered from Home Assistant Energy if omitted)
+# HA_ENERGY_ELEC_ENTITY=sensor.grid_energy
+# HA_ENERGY_WATER_ENTITY=sensor.water_daily
 ```
 
-### 3. Compilation & exécution
+### 3. Build & Run
 
 ```powershell
-# Installer xmake via mise (première fois)
+# Install xmake via mise (first time)
 mise install
 
-# Compiler le simulateur (langue au build : fr par défaut, ou --lang=en)
-mise exec -- xmake f --lang=fr -y
+# Build the simulator (compile-time language: fr by default, or --lang=en)
+mise exec -- xmake f --lang=en -y
 mise exec -- xmake -y
 
-# Lancer le simulateur (1280x800)
+# Launch the simulator (1280x800)
 mise exec -- xmake run controlscreen_sim
 
-# Test de fumée
+# Smoke test
 mise exec -- xmake run controlscreen_sim --smoke-test
 ```
 
 ---
 
-## Environnement Home Assistant de test (Docker)
+## Local Test Environment (Docker)
 
-Un serveur Home Assistant préconfiguré avec des entités virtuelles (lumières, volets, thermostat, alarme code `1234`, capteurs) est fourni dans `docker/` :
+A preconfigured Home Assistant instance with virtual entities (lights, covers, thermostat, alarm code `1234`, sensors) is provided in `docker/`:
 
 ```powershell
 cd docker
 docker compose up -d
 ```
 
-Accédez ensuite à `http://localhost:8123`, créez un jeton d'accès longue durée dans votre profil Home Assistant, et placez-le dans `.env`.
+Open `http://localhost:8123`, create a long-lived access token in your Home Assistant profile, and put it in `.env`.
 
 ---
 
-## Cible matérielle finale (ESP-IDF)
+## Target Hardware (ESP-IDF)
 
-- **Carte** : Guition `JC8012P4A1C-I-W-Y` (ESP32-P4 dual-core RISC-V 32 Mo PSRAM / 16 Mo Flash + ESP32-C6 Wi-Fi 6 / BLE)
-- **Écran** : IPS 10,1" 1280×800 (`espressif/esp_lcd_jd9365`)
-- **Tactile** : Capacitif `guition/esp_lcd_touch_gsl3680` sur I2C
-- **Connectivité** : `espressif/esp_hosted`
+- **Board**: Guition `JC8012P4A1C-I-W-Y` (ESP32-P4 dual-core RISC-V, 32 MB PSRAM / 16 MB Flash + ESP32-C6 Wi-Fi 6 / BLE)
+- **Display**: 10.1" IPS 1280×800 (`espressif/esp_lcd_jd9365`)
+- **Touch**: Capacitive `guition/esp_lcd_touch_gsl3680` over I2C
+- **Connectivity**: `espressif/esp_hosted`
 
 ```bash
 cd firmware
 idf.py set-target esp32p4
 idf.py build
 ```
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
