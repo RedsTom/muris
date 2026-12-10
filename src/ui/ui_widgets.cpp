@@ -432,7 +432,7 @@ TempSensorCardView create_temp_sensor_card(
     lv_obj_set_style_pad_column(hdr, 8, 0);
 
     lv_obj_t* ico = lv_label_create(hdr);
-    lv_label_set_text(ico, entity.kind == app::SensorKind::Humidity ? icons::kGlobe : icons::kThermometer);
+    lv_label_set_text(ico, entity.kind == app::SensorKind::Humidity ? icons::kDroplet : icons::kThermometer);
     lv_obj_set_style_text_font(ico, &font_feather_22, 0);
     lv_obj_set_style_text_color(ico, theme::col_primary(), 0);
 

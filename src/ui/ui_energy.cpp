@@ -251,7 +251,7 @@ void EnergyView::rebuild(app::AppState& state) {
     }, LV_EVENT_CLICKED, &state);
 
     add_meter_section(root_, i18n::kElectricity, icons::kBolt, theme::col_amber(), en.electricity, en.loading);
-    add_meter_section(root_, i18n::kWater, icons::kGlobe, theme::col_primary(), en.water, en.loading);
+    add_meter_section(root_, i18n::kWater, icons::kDroplet, theme::col_primary(), en.water, en.loading);
 }
 
 } // namespace ui

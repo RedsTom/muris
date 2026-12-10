@@ -541,7 +541,7 @@ void UiDashboard::rebuild_temps_pills() {
         {TempsTypeFilter::All,          icons::kMenu,        i18n::kFilterAll,          true},
         {TempsTypeFilter::Thermostats,  icons::kSliders,     i18n::kFilterThermostats,  has_climates},
         {TempsTypeFilter::Temperatures, icons::kThermometer, i18n::kFilterTemperatures, has_temps},
-        {TempsTypeFilter::Humidity,     icons::kGlobe,       i18n::kFilterHumidity,     has_hum},
+        {TempsTypeFilter::Humidity,     icons::kDroplet,     i18n::kFilterHumidity,     has_hum},
     };
 
     struct PillCtx { UiDashboard* dash; TempsTypeFilter filter; };

@@ -32,6 +32,7 @@ inline constexpr const char* kArrowDown   = "\xEF\x84\x8C"; /* 0xf10c arrow-down
 inline constexpr const char* kArrowUp     = "\xEF\x84\x94"; /* 0xf114 arrow-up */
 inline constexpr const char* kCheck       = "\xEF\x84\xAB"; /* 0xf12b check */
 inline constexpr const char* kClock       = "\xEF\x84\xB9"; /* 0xf139 clock */
+inline constexpr const char* kDroplet     = "\xEF\x85\x9E"; /* 0xf15e droplet */
 inline constexpr const char* kEye         = "\xEF\x85\xA3"; /* 0xf163 eye */
 inline constexpr const char* kEyeOff      = "\xEF\x85\xA4"; /* 0xf164 eye-off */
 inline constexpr const char* kGlobe       = "\xEF\x85\xBC"; /* 0xf17c globe */
