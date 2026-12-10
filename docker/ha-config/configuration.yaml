@@ -1,0 +1,326 @@
+# Configuration Home Assistant locale de développement (entités fantômes)
+homeassistant:
+  name: Maison Test
+  unit_system: metric
+  currency: EUR
+  time_zone: Europe/Paris
+
+default_config:
+
+# ---------------------------------------------------------------------------
+# Entrées d'état simulées
+# ---------------------------------------------------------------------------
+input_boolean:
+  salon_plafond:
+    name: "Salon Plafond"
+    initial: true
+  salon_ambiance:
+    name: "Salon Ambiance"
+    initial: false
+  cuisine_plan:
+    name: "Cuisine Plan de travail"
+    initial: true
+  cuisine_spots:
+    name: "Cuisine Spots"
+    initial: false
+  chambre_principale:
+    name: "Chambre Principale"
+    initial: false
+  entree_plafond:
+    name: "Entrée Plafond"
+    initial: true
+  chauffage_salon:
+    name: "Relais Chauffage Salon"
+    initial: false
+
+input_number:
+  volet_salon_1_pos:
+    name: "Position Volet Salon Baie"
+    min: 0
+    max: 100
+    step: 5
+    initial: 100
+    unit_of_measurement: "%"
+  volet_salon_2_pos:
+    name: "Position Volet Salon Fenêtre"
+    min: 0
+    max: 100
+    step: 5
+    initial: 75
+    unit_of_measurement: "%"
+  volet_cuisine_pos:
+    name: "Position Volet Cuisine"
+    min: 0
+    max: 100
+    step: 5
+    initial: 100
+    unit_of_measurement: "%"
+  volet_chambre_pos:
+    name: "Position Volet Chambre"
+    min: 0
+    max: 100
+    step: 5
+    initial: 30
+    unit_of_measurement: "%"
+  temperature_salon:
+    name: "Température Salon Simulée"
+    min: 10
+    max: 35
+    step: 0.1
+    initial: 21.2
+    unit_of_measurement: "°C"
+  temperature_chambre:
+    name: "Température Chambre Simulée"
+    min: 10
+    max: 35
+    step: 0.1
+    initial: 19.4
+    unit_of_measurement: "°C"
+  temperature_exterieure:
+    name: "Température Extérieure Simulée"
+    min: -20
+    max: 45
+    step: 0.1
+    initial: 12.6
+    unit_of_measurement: "°C"
+
+# ---------------------------------------------------------------------------
+# Entités virtuelles (syntaxe moderne template:)
+# ---------------------------------------------------------------------------
+template:
+  - sensor:
+      - name: "Température Salon"
+        unique_id: sensor_temperature_salon
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: "{{ states('input_number.temperature_salon') | float(21.0) }}"
+      - name: "Température Chambre"
+        unique_id: sensor_temperature_chambre
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: "{{ states('input_number.temperature_chambre') | float(19.0) }}"
+      - name: "Température Extérieure"
+        unique_id: sensor_temperature_exterieure
+        unit_of_measurement: "°C"
+        device_class: temperature
+        state_class: measurement
+        state: "{{ states('input_number.temperature_exterieure') | float(12.0) }}"
+
+  - switch:
+      - name: "Chauffage Salon"
+        unique_id: switch_chauffage_salon
+        state: "{{ is_state('input_boolean.chauffage_salon', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.chauffage_salon
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.chauffage_salon
+
+  - light:
+      - name: "Salon Plafond"
+        unique_id: light_salon_plafond
+        state: "{{ is_state('input_boolean.salon_plafond', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.salon_plafond
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.salon_plafond
+      - name: "Salon Ambiance"
+        unique_id: light_salon_ambiance
+        state: "{{ is_state('input_boolean.salon_ambiance', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.salon_ambiance
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.salon_ambiance
+      - name: "Cuisine Plan"
+        unique_id: light_cuisine_plan
+        state: "{{ is_state('input_boolean.cuisine_plan', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.cuisine_plan
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.cuisine_plan
+      - name: "Cuisine Spots"
+        unique_id: light_cuisine_spots
+        state: "{{ is_state('input_boolean.cuisine_spots', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.cuisine_spots
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.cuisine_spots
+      - name: "Chambre Principale"
+        unique_id: light_chambre_principale
+        state: "{{ is_state('input_boolean.chambre_principale', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.chambre_principale
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.chambre_principale
+      - name: "Entree Plafond"
+        unique_id: light_entree_plafond
+        state: "{{ is_state('input_boolean.entree_plafond', 'on') }}"
+        turn_on:
+          action: input_boolean.turn_on
+          target:
+            entity_id: input_boolean.entree_plafond
+        turn_off:
+          action: input_boolean.turn_off
+          target:
+            entity_id: input_boolean.entree_plafond
+
+  - cover:
+      - name: "Volet Salon 1"
+        unique_id: cover_volet_salon_1
+        device_class: shutter
+        position: "{{ states('input_number.volet_salon_1_pos') | int(0) }}"
+        open_cover:
+          action: input_number.set_value
+          target:
+            entity_id: input_number.volet_salon_1_pos
+          data:
+            value: 100
+        close_cover:
+          action: input_number.set_value
+          target:
+            entity_id: input_number.volet_salon_1_pos
+          data:
+            value: 0
+        stop_cover:
+          action: homeassistant.update_entity
+          target:
+            entity_id: cover.volet_salon_1
+        set_cover_position:
+          action: input_number.set_value
+          target:
+            entity_id: input_number.volet_salon_1_pos
+          data:
+            value: "{{ position }}"
+      - name: "Volet Salon 2"
+        unique_id: cover_volet_salon_2
+        device_class: shutter
+        position: "{{ states('input_number.volet_salon_2_pos') | int(0) }}"
+        open_cover:
+          action: input_number.set_value
+          target:
+            entity_id: input_number.volet_salon_2_pos
+          data:
+            value: 100
+        close_cover:
+          action: input_number.set_value
+          target:
+            entity_id: input_number.volet_salon_2_pos
+          data:
+            value: 0
+        stop_cover:
+          action: homeassistant.update_entity
+          target:
+            entity_id: cover.volet_salon_2
+        set_cover_position:
+          action: input_number.set_value
+          target:
+            entity_id: input_number.volet_salon_2_pos
+          data:
+            value: "{{ position }}"
+      - name: "Volet Cuisine"
+        unique_id: cover_volet_cuisine
+        device_class: shutter
+        position: "{{ states('input_number.volet_cuisine_pos') | int(0) }}"
+        open_cover:
+          action: input_number.set_value
+          target:
+            entity_id: input_number.volet_cuisine_pos
+          data:
+            value: 100
+        close_cover:
+          action: input_number.set_value
+          target:
+            entity_id: input_number.volet_cuisine_pos
+          data:
+            value: 0
+        stop_cover:
+          action: homeassistant.update_entity
+          target:
+            entity_id: cover.volet_cuisine
+        set_cover_position:
+          action: input_number.set_value
+          target:
+            entity_id: input_number.volet_cuisine_pos
+          data:
+            value: "{{ position }}"
+      - name: "Volet Chambre"
+        unique_id: cover_volet_chambre
+        device_class: shutter
+        position: "{{ states('input_number.volet_chambre_pos') | int(0) }}"
+        open_cover:
+          action: input_number.set_value
+          target:
+            entity_id: input_number.volet_chambre_pos
+          data:
+            value: 100
+        close_cover:
+          action: input_number.set_value
+          target:
+            entity_id: input_number.volet_chambre_pos
+          data:
+            value: 0
+        stop_cover:
+          action: homeassistant.update_entity
+          target:
+            entity_id: cover.volet_chambre
+        set_cover_position:
+          action: input_number.set_value
+          target:
+            entity_id: input_number.volet_chambre_pos
+          data:
+            value: "{{ position }}"
+
+# ---------------------------------------------------------------------------
+# Thermostat virtuel Salon
+# ---------------------------------------------------------------------------
+climate:
+  - platform: generic_thermostat
+    name: "Thermostat Salon"
+    unique_id: climate_thermostat_salon
+    heater: switch.chauffage_salon
+    target_sensor: sensor.temperature_salon
+    min_temp: 15
+    max_temp: 26
+    ac_mode: false
+    target_temp: 21.0
+    cold_tolerance: 0.3
+    hot_tolerance: 0.3
+    initial_hvac_mode: "heat"
+
+# ---------------------------------------------------------------------------
+# Alarme virtuelle Entrée (code de test : 1234)
+# ---------------------------------------------------------------------------
+alarm_control_panel:
+  - platform: manual
+    name: "Alarme Maison"
+    unique_id: alarm_alarme_maison
+    code: "1234"
+    code_arm_required: false
+    arming_time: 5
+    delay_time: 5
+    trigger_time: 60

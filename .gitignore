@@ -1,0 +1,45 @@
+# Build directories
+build/
+.xmake/
+sim/build/
+firmware/build/
+firmware/managed_components/
+firmware/dependencies.lock
+firmware/sdkconfig
+firmware/sdkconfig.old
+out/
+cmake-build-*/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+controlscreen_settings.json
+
+# Home Assistant runtime files (keep configuration.yaml)
+docker/ha-config/.storage/
+docker/ha-config/.cloud/
+docker/ha-config/.HA_VERSION
+docker/ha-config/home-assistant.log*
+docker/ha-config/home-assistant_v2.db*
+docker/ha-config/tts/
+docker/ha-config/deps/
+docker/ha-config/blueprints/
+docker/ha-config/*.log
+
+# Visual Studio / Windows / IDE
+.vs/
+*.user
+*.suo
+*.sln
+*.vcxproj*
+*.filters
+*.pdb
+*.ilk
+*.obj
+*.exe
+*.dll
+Thumbs.db
+.DS_Store
+.vscode/
+.zed/

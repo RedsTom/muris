@@ -1,0 +1,26 @@
+[tools]
+"github:xmake-io/xmake" = "latest"
+
+[tasks.build]
+description = "Configure and build the Windows simulator in Release mode"
+run = "xmake f -m release -y && xmake -y"
+
+[tasks.run]
+description = "Run the Windows simulator"
+depends = ["build"]
+run = "xmake run controlscreen_sim"
+
+[tasks.smoke-test]
+description = "Build and run a quick smoke test of the simulator"
+depends = ["build"]
+run = "xmake run controlscreen_sim --smoke-test"
+
+[tasks.ha-up]
+description = "Start local Home Assistant Docker container"
+dir = "docker"
+run = "docker compose up -d"
+
+[tasks.ha-down]
+description = "Stop local Home Assistant Docker container"
+dir = "docker"
+run = "docker compose down"
