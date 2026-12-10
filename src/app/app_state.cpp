@@ -1,4 +1,5 @@
 #include "app_state.hpp"
+#include "i18n.hpp"
 #if __has_include(<cjson/cJSON.h>)
 #include <cjson/cJSON.h>
 #else
@@ -67,21 +68,21 @@ std::string fmt_json_str(const char* k, const std::string& v) {
 
 std::pair<WeatherCondition, std::string> map_ha_weather(const std::string& state) {
     if (state == "lightning" || state == "lightning-rainy") {
-        return {WeatherCondition::RainThunder, "Orages"};
+        return {WeatherCondition::RainThunder, i18n::kWeatherStorm};
     }
     if (state == "rainy" || state == "pouring") {
-        return {WeatherCondition::Rainy, "Pluvieux"};
+        return {WeatherCondition::Rainy, i18n::kWeatherRainy};
     }
     if (state == "snowy" || state == "snowy-rainy" || state == "hail") {
-        return {WeatherCondition::Snowy, "Neigeux"};
+        return {WeatherCondition::Snowy, i18n::kWeatherSnowy};
     }
     if (state == "partlycloudy" || state == "cloudy" || state == "fog" || state == "windy") {
-        return {WeatherCondition::PartlyCloudy, "Nuageux"};
+        return {WeatherCondition::PartlyCloudy, i18n::kWeatherCloudy};
     }
     if (state == "clear-night") {
-        return {WeatherCondition::Sunny, "Nuit claire"};
+        return {WeatherCondition::Sunny, i18n::kWeatherClearNight};
     }
-    return {WeatherCondition::Sunny, "Ensoleillé"};
+    return {WeatherCondition::Sunny, i18n::kWeatherSunny};
 }
 
 } // namespace
@@ -117,7 +118,7 @@ bool AppState::is_loading_devices() const {
 void AppState::reconnect_ha() {
     if (!client_.reconnect()) {
         conn_state_ = ha::HaConnState::Error;
-        conn_detail_ = "Configuration Home Assistant manquante";
+        conn_detail_ = i18n::kHaConfigMissing;
         values_dirty_ = true;
     }
 }
@@ -451,7 +452,7 @@ void AppState::rebuild_energy_meters() {
         if (it != known_sensors_.end() && !it->second.name.empty()) {
             return resolve_display_name(id, it->second.name);
         }
-        std::string fallback = is_water ? "Compteur d'eau" : "Compteur électrique";
+        std::string fallback = is_water ? i18n::kEnergyMeterWater : i18n::kEnergyMeterElec;
         if (id.find(':') != std::string::npos) {
             std::string prefix = id.substr(0, id.find(':'));
             for (char& ch : prefix) if (ch == '_') ch = ' ';
@@ -623,11 +624,11 @@ void AppState::set_preview_weather(WeatherCondition cond) {
     weather_.available = true;
     weather_.condition = cond;
     switch (cond) {
-        case WeatherCondition::Sunny:        weather_.label = "Ensoleillé"; weather_.temp_low = 19; weather_.temp_high = 24; break;
-        case WeatherCondition::PartlyCloudy: weather_.label = "Nuageux";    weather_.temp_low = 15; weather_.temp_high = 20; break;
-        case WeatherCondition::Rainy:        weather_.label = "Pluvieux";   weather_.temp_low = 11; weather_.temp_high = 16; break;
-        case WeatherCondition::RainThunder:  weather_.label = "Orages";     weather_.temp_low = 8;  weather_.temp_high = 18; break;
-        case WeatherCondition::Snowy:        weather_.label = "Neigeux";    weather_.temp_low = -3; weather_.temp_high = 2;  break;
+        case WeatherCondition::Sunny:        weather_.label = i18n::kWeatherSunny;  weather_.temp_low = 19; weather_.temp_high = 24; break;
+        case WeatherCondition::PartlyCloudy: weather_.label = i18n::kWeatherCloudy; weather_.temp_low = 15; weather_.temp_high = 20; break;
+        case WeatherCondition::Rainy:        weather_.label = i18n::kWeatherRainy;  weather_.temp_low = 11; weather_.temp_high = 16; break;
+        case WeatherCondition::RainThunder:  weather_.label = i18n::kWeatherStorm;  weather_.temp_low = 8;  weather_.temp_high = 18; break;
+        case WeatherCondition::Snowy:        weather_.label = i18n::kWeatherSnowy;  weather_.temp_low = -3; weather_.temp_high = 2;  break;
     }
     values_dirty_ = true;
 }

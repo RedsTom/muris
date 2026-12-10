@@ -3,6 +3,13 @@ add_rules("mode.debug", "mode.release")
 set_project("controlscreen")
 set_languages("c11", "cxx17")
 
+option("lang")
+    set_default("fr")
+    set_showmenu(true)
+    set_values("fr", "en")
+    set_description("UI language compiled into binary (fr or en)")
+option_end()
+
 -- Custom xmake package for LVGL 9.2.2: compiles C sources directly with MSVC/Clang/GCC
 -- (avoids upstream CMakeLists.txt ARM .S assembly and dllimport issues on Windows).
 package("lvgl")
@@ -50,6 +57,12 @@ target("controlscreen_sim")
     )
     add_includedirs("src", "sim")
     add_defines("LV_CONF_INCLUDE_SIMPLE", "LV_LVGL_H_INCLUDE_SIMPLE", "LV_ATTRIBUTE_EXTERN_DATA=", "SDL_MAIN_HANDLED")
+    add_options("lang")
+    if get_config("lang") == "en" then
+        add_defines("MURIS_LANG_EN")
+    else
+        add_defines("MURIS_LANG_FR")
+    end
     add_packages("lvgl", "libsdl2", "cjson", "ixwebsocket")
 
     if is_plat("windows") then

@@ -1,4 +1,5 @@
 #include "ui_settings.hpp"
+#include "../app/i18n.hpp"
 #include "ui_theme.hpp"
 #include "assets/ui_fonts.h"
 
@@ -114,7 +115,7 @@ void SettingsView::build_drawer(lv_coord_t panel_h) {
     lv_obj_remove_flag(drawer_, LV_OBJ_FLAG_SCROLLABLE);
 
     static constexpr const char* kIcons[]  = {icons::kSliders, icons::kMenu, icons::kWifi};
-    static constexpr const char* kLabels[] = {"Général", "Appareils", "Wi-Fi"};
+    static constexpr const char* kLabels[] = {i18n::kTabGeneral, i18n::kTabDevices, i18n::kTabWifi};
     for (std::size_t i = 0; i < static_cast<std::size_t>(SettingsTab::Count); ++i) {
         lv_obj_t* b = lv_button_create(drawer_);
         lv_obj_set_size(b, LV_PCT(100), 58);
@@ -177,11 +178,11 @@ void SettingsView::build_general_page() {
     lv_obj_set_style_text_font(ico_ha, &font_feather_22, 0);
     lv_obj_set_style_text_color(ico_ha, theme::col_primary(), 0);
     lv_obj_t* t_ha = lv_label_create(ha_title_row);
-    lv_label_set_text(t_ha, "Maison connectée");
+    lv_label_set_text(t_ha, i18n::kConnectedHomeCard);
     lv_obj_set_style_text_font(t_ha, &font_inter_24, 0);
     lv_obj_set_style_text_color(t_ha, theme::col_text(), 0);
 
-    lv_obj_t* btn_retry = theme::make_icon_button(hdr_ha, icons::kRefresh, "Réessayer", LV_SIZE_CONTENT, 36, theme::col_btn());
+    lv_obj_t* btn_retry = theme::make_icon_button(hdr_ha, icons::kRefresh, i18n::kRetry, LV_SIZE_CONTENT, 36, theme::col_btn());
     lv_obj_set_style_pad_hor(btn_retry, 12, 0);
     lv_obj_add_event_cb(btn_retry, [](lv_event_t* e) {
         static_cast<SettingsView*>(lv_event_get_user_data(e))->state_.reconnect_ha();
@@ -209,7 +210,7 @@ void SettingsView::build_general_page() {
     lv_obj_set_style_text_font(ico_amb, &font_feather_22, 0);
     lv_obj_set_style_text_color(ico_amb, theme::col_amber(), 0);
     lv_obj_t* t_amb = lv_label_create(hdr_amb);
-    lv_label_set_text(t_amb, "Ambiance de l'écran d'accueil");
+    lv_label_set_text(t_amb, i18n::kAmbianceCard);
     lv_obj_set_style_text_font(t_amb, &font_inter_24, 0);
     lv_obj_set_style_text_color(t_amb, theme::col_text(), 0);
 
@@ -217,9 +218,9 @@ void SettingsView::build_general_page() {
     lv_obj_set_style_pad_column(row_amb, 10, 0);
     struct AmbDef { const char* icon; const char* label; AmbianceMode mode; };
     const AmbDef amb_defs[] = {
-        {icons::kClock, "Auto", AmbianceMode::Auto},
-        {icons::kSun,   "Jour", AmbianceMode::Day},
-        {icons::kMoon,  "Nuit", AmbianceMode::Night},
+        {icons::kClock, i18n::kAmbAuto,  AmbianceMode::Auto},
+        {icons::kSun,   i18n::kAmbDay,   AmbianceMode::Day},
+        {icons::kMoon,  i18n::kAmbNight, AmbianceMode::Night},
     };
     for (const auto& d : amb_defs) {
         lv_obj_t* b = theme::make_icon_button(row_amb, d.icon, d.label, 0, 44, theme::col_btn());
@@ -249,7 +250,7 @@ void SettingsView::build_general_page() {
     lv_obj_set_style_text_font(ico_bri, &font_feather_22, 0);
     lv_obj_set_style_text_color(ico_bri, theme::col_primary(), 0);
     lv_obj_t* t_bri = lv_label_create(bri_title_row);
-    lv_label_set_text(t_bri, "Luminosité & Veille automatique");
+    lv_label_set_text(t_bri, i18n::kBrightnessCard);
     lv_obj_set_style_text_font(t_bri, &font_inter_24, 0);
     lv_obj_set_style_text_color(t_bri, theme::col_text(), 0);
 
@@ -283,7 +284,7 @@ void SettingsView::build_general_page() {
     lv_obj_set_style_pad_column(row_to, 10, 0);
     struct TimeoutDef { const char* label; int seconds; };
     const TimeoutDef to_defs[] = {
-        {"Jamais", 0},
+        {i18n::kNever, 0},
         {"30 s",   30},
         {"1 min",  60},
         {"5 min",  300},
@@ -328,7 +329,7 @@ void SettingsView::build_general_page() {
     lv_obj_set_style_text_font(ico_ind, &font_feather_22, 0);
     lv_obj_set_style_text_color(ico_ind, theme::col_primary(), 0);
     lv_obj_t* t_ind = lv_label_create(hdr_ind);
-    lv_label_set_text(t_ind, "Capteur de température intérieure (en-tête)");
+    lv_label_set_text(t_ind, i18n::kIndoorSensorCard);
     lv_obj_set_style_text_font(t_ind, &font_inter_24, 0);
     lv_obj_set_style_text_color(t_ind, theme::col_text(), 0);
 
@@ -408,14 +409,14 @@ void SettingsView::build_wifi_page() {
     lv_obj_set_style_text_font(ico_w, &font_feather_22, 0);
     lv_obj_set_style_text_color(ico_w, theme::col_primary(), 0);
     lv_obj_t* title = lv_label_create(title_row);
-    lv_label_set_text(title, "Configuration Wi-Fi");
+    lv_label_set_text(title, i18n::kWifiConfig);
     lv_obj_set_style_text_font(title, &font_inter_24, 0);
     lv_obj_set_style_text_color(title, theme::col_text(), 0);
 
-    lv_obj_t* btn_scan = theme::make_icon_button(hdr_w, icons::kRefresh, "Scanner", 140, 38, theme::col_surface_alt());
+    lv_obj_t* btn_scan = theme::make_icon_button(hdr_w, icons::kRefresh, i18n::kScan, 140, 38, theme::col_surface_alt());
     lv_obj_add_event_cb(btn_scan, [](lv_event_t* e) {
         auto* self = static_cast<SettingsView*>(lv_event_get_user_data(e));
-        lv_label_set_text(self->lbl_wifi_status_, "Recherche des réseaux en cours...");
+        lv_label_set_text(self->lbl_wifi_status_, i18n::kWifiScanning);
         lv_obj_set_style_text_color(self->lbl_wifi_status_, theme::col_amber(), 0);
         self->wifi_mgr_.start_scan();
     }, LV_EVENT_CLICKED, this);
@@ -423,7 +424,7 @@ void SettingsView::build_wifi_page() {
     ta_ssid_ = lv_textarea_create(card);
     lv_obj_set_width(ta_ssid_, LV_PCT(100));
     lv_textarea_set_one_line(ta_ssid_, true);
-    lv_textarea_set_placeholder_text(ta_ssid_, "Nom du réseau (SSID)");
+    lv_textarea_set_placeholder_text(ta_ssid_, i18n::kWifiSsidHint);
     lv_textarea_set_text(ta_ssid_, state_.wifi_ssid().c_str());
     lv_obj_set_style_text_font(ta_ssid_, &font_inter_18, 0);
 
@@ -434,7 +435,7 @@ void SettingsView::build_wifi_page() {
     lv_obj_set_flex_grow(ta_pass_, 1);
     lv_textarea_set_one_line(ta_pass_, true);
     lv_textarea_set_password_mode(ta_pass_, true);
-    lv_textarea_set_placeholder_text(ta_pass_, "Mot de passe Wi-Fi");
+    lv_textarea_set_placeholder_text(ta_pass_, i18n::kWifiPassHint);
     lv_textarea_set_text(ta_pass_, state_.wifi_password().c_str());
     lv_obj_set_style_text_font(ta_pass_, &font_inter_18, 0);
 
@@ -449,9 +450,9 @@ void SettingsView::build_wifi_page() {
     }, LV_EVENT_CLICKED, this);
 
     lv_obj_t* row = theme::make_row(card, 46, LV_FLEX_ALIGN_SPACE_BETWEEN);
-    lv_obj_t* btn_save = theme::make_icon_button(row, icons::kCheck, "Enregistrer", 180, 44, theme::col_green_dark());
+    lv_obj_t* btn_save = theme::make_icon_button(row, icons::kCheck, i18n::kSave, 180, 44, theme::col_green_dark());
     lbl_wifi_status_ = lv_label_create(row);
-    lv_label_set_text(lbl_wifi_status_, state_.wifi_ssid().empty() ? "Aucun réseau enregistré" : "Réseau enregistré");
+    lv_label_set_text(lbl_wifi_status_, state_.wifi_ssid().empty() ? i18n::kWifiNoNet : i18n::kWifiSavedNet);
     lv_obj_set_style_text_font(lbl_wifi_status_, &font_inter_18, 0);
     lv_obj_set_style_text_color(lbl_wifi_status_, theme::col_text_muted(), 0);
 
@@ -511,8 +512,10 @@ void SettingsView::build_wifi_page() {
     lv_obj_add_flag(keyboard_, LV_OBJ_FLAG_FLOATING);
     lv_obj_set_size(keyboard_, theme::kScreenWidth, 310);
     lv_obj_align(keyboard_, LV_ALIGN_BOTTOM_MID, 0, 0);
+#if !defined(MURIS_LANG_EN)
     lv_keyboard_set_map(keyboard_, LV_KEYBOARD_MODE_TEXT_LOWER, azerty_lower_map, azerty_lower_ctrl);
     lv_keyboard_set_map(keyboard_, LV_KEYBOARD_MODE_TEXT_UPPER, azerty_upper_map, azerty_lower_ctrl);
+#endif
     lv_obj_add_flag(keyboard_, LV_OBJ_FLAG_HIDDEN);
 
     auto bind_kb = [this](lv_obj_t* ta) {
@@ -631,7 +634,7 @@ void SettingsView::rebuild_devices_list() {
         lv_obj_set_width(right_acts, LV_SIZE_CONTENT);
         lv_obj_set_style_pad_column(right_acts, 12, 0);
 
-        lv_obj_t* ren_btn = theme::make_button(right_acts, "Renommer", 110, 36, theme::col_btn(), &font_inter_18);
+        lv_obj_t* ren_btn = theme::make_button(right_acts, i18n::kRename, 110, 36, theme::col_btn(), &font_inter_18);
         auto* r_ctx = attach_ctx(ren_btn, RenameCtx{this, entity_id, name});
         lv_obj_add_event_cb(ren_btn, [](lv_event_t* e) {
             auto* c = static_cast<RenameCtx*>(lv_event_get_user_data(e));
@@ -651,20 +654,18 @@ void SettingsView::rebuild_devices_list() {
         }, LV_EVENT_VALUE_CHANGED, ctx);
     };
 
-    for (const auto& l : state_.lights())       add_item(l.entity_id, l.name, "Lumière / Prise");
-    for (const auto& c : state_.covers())       add_item(c.entity_id, c.name, "Volet");
-    for (const auto& c : state_.climates())     add_item(c.entity_id, c.name, "Thermostat");
-    for (const auto& a : state_.alarms())       add_item(a.entity_id, a.name, "Alarme");
-    for (const auto& v : state_.vacuums())          add_item(v.entity_id, v.name, "Aspirateur");
-    for (const auto& s : state_.temp_sensors())     add_item(s.entity_id, s.name, "Température");
-    for (const auto& h : state_.humidity_sensors()) add_item(h.entity_id, h.name, "Humidité");
+    for (const auto& l : state_.lights())           add_item(l.entity_id, l.name, i18n::kKindLight);
+    for (const auto& c : state_.covers())           add_item(c.entity_id, c.name, i18n::kKindCover);
+    for (const auto& c : state_.climates())         add_item(c.entity_id, c.name, i18n::kKindClimate);
+    for (const auto& a : state_.alarms())           add_item(a.entity_id, a.name, i18n::kKindAlarm);
+    for (const auto& v : state_.vacuums())          add_item(v.entity_id, v.name, i18n::kKindVacuum);
+    for (const auto& s : state_.temp_sensors())     add_item(s.entity_id, s.name, i18n::kKindTemp);
+    for (const auto& h : state_.humidity_sensors()) add_item(h.entity_id, h.name, i18n::kKindHumidity);
 
     if (lv_obj_get_child_count(devices_list_) == 0) {
         lv_obj_t* empty = lv_label_create(devices_list_);
         lv_label_set_text(empty,
-            state_.is_loading_devices()
-                ? "Chargement des appareils depuis Home Assistant..."
-                : "Aucun appareil détecté pour le moment.");
+            state_.is_loading_devices() ? i18n::kLoadingDevices : i18n::kNoDevicesDetected);
         lv_obj_set_style_text_font(empty, &font_inter_18, 0);
         lv_obj_set_style_text_color(empty,
             state_.is_loading_devices() ? theme::col_amber() : theme::col_text_muted(), 0);
@@ -696,7 +697,7 @@ void SettingsView::rebuild_devices_list() {
             }, LV_EVENT_CLICKED, ctx);
         };
 
-        add_choice("", "Automatique (moyenne)");
+        add_choice("", i18n::kAutoAverage);
         for (const auto& c : state_.climates()) {
             add_choice(c.entity_id, c.name);
         }
@@ -730,7 +731,7 @@ void SettingsView::open_rename_modal(const std::string& entity_id, const std::st
         lv_obj_set_style_pad_row(dlg, 14, 0);
 
         lv_obj_t* title = lv_label_create(dlg);
-        lv_label_set_text(title, "Renommer l'appareil");
+        lv_label_set_text(title, i18n::kRenameTitle);
         lv_obj_set_style_text_font(title, &font_inter_24, 0);
         lv_obj_set_style_text_color(title, theme::col_text(), 0);
 
@@ -746,7 +747,7 @@ void SettingsView::open_rename_modal(const std::string& entity_id, const std::st
         lv_obj_t* row = theme::make_row(dlg, 48, LV_FLEX_ALIGN_START);
         lv_obj_set_style_pad_column(row, 10, 0);
 
-        lv_obj_t* btn_rst = theme::make_button(row, "Par défaut", 0, 46, theme::col_surface_alt(), &font_inter_18);
+        lv_obj_t* btn_rst = theme::make_button(row, i18n::kDefault, 0, 46, theme::col_surface_alt(), &font_inter_18);
         lv_obj_set_flex_grow(btn_rst, 1);
         lv_obj_add_event_cb(btn_rst, [](lv_event_t* e) {
             auto* self = static_cast<SettingsView*>(lv_event_get_user_data(e));
@@ -754,14 +755,14 @@ void SettingsView::open_rename_modal(const std::string& entity_id, const std::st
             lv_obj_add_flag(self->rename_overlay_, LV_OBJ_FLAG_HIDDEN);
         }, LV_EVENT_CLICKED, this);
 
-        lv_obj_t* btn_cancel = theme::make_button(row, "Annuler", 0, 46, theme::col_btn(), &font_inter_18);
+        lv_obj_t* btn_cancel = theme::make_button(row, i18n::kCancel, 0, 46, theme::col_btn(), &font_inter_18);
         lv_obj_set_flex_grow(btn_cancel, 1);
         lv_obj_add_event_cb(btn_cancel, [](lv_event_t* e) {
             auto* self = static_cast<SettingsView*>(lv_event_get_user_data(e));
             lv_obj_add_flag(self->rename_overlay_, LV_OBJ_FLAG_HIDDEN);
         }, LV_EVENT_CLICKED, this);
 
-        lv_obj_t* btn_ok = theme::make_icon_button(row, icons::kCheck, "Enregistrer", 0, 46, theme::col_green_dark());
+        lv_obj_t* btn_ok = theme::make_icon_button(row, icons::kCheck, i18n::kSave, 0, 46, theme::col_green_dark());
         lv_obj_set_flex_grow(btn_ok, 1);
         lv_obj_add_event_cb(btn_ok, [](lv_event_t* e) {
             auto* self = static_cast<SettingsView*>(lv_event_get_user_data(e));
@@ -811,16 +812,16 @@ void SettingsView::select_tab(SettingsTab tab) {
 }
 
 void SettingsView::sync(const app::AppState& state) {
-    const char* st = "Non connecté à votre maison";
+    const char* st = i18n::kDisconnectedHome;
     lv_color_t col = theme::col_amber();
     if (state.is_loading_devices()) {
-        st = "Chargement des appareils en cours...";
+        st = i18n::kLoadingDevicesShort;
         col = theme::col_amber();
     } else if (state.conn_state() == ha::HaConnState::Connected) {
-        st = "Connecté à votre maison";
+        st = i18n::kConnectedHome;
         col = theme::col_green();
     } else if (state.conn_state() == ha::HaConnState::Error) {
-        st = "Impossible de joindre votre maison";
+        st = i18n::kUnreachableHome;
         col = theme::col_red();
     }
 
@@ -831,7 +832,7 @@ void SettingsView::sync(const app::AppState& state) {
     std::snprintf(
         buf,
         sizeof(buf),
-        "%zu lumières • %zu volets • %zu thermostats • %zu alarmes • %zu aspirateurs • %zu capteurs",
+        i18n::kSummaryFmt,
         state.lights().size(),
         state.covers().size(),
         state.climates().size(),

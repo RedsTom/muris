@@ -1,4 +1,5 @@
 #include "ui_dashboard.hpp"
+#include "../app/i18n.hpp"
 #include "ui_theme.hpp"
 #include "assets/ui_fonts.h"
 
@@ -14,18 +15,12 @@ namespace {
 inline constexpr const char* kAllAreasId = "__all__";
 inline constexpr lv_coord_t kRoomNavWidth = 220;
 
-constexpr const char* kDaysShortFr[] = {"Dim.", "Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam."};
-constexpr const char* kMonthsShortFr[] = {
-    "janv.", "févr.", "mars", "avr.", "mai", "juin",
-    "juil.", "août", "sept.", "oct.", "nov.", "déc."
-};
-
 const char* map_alarm_text(const std::string& s) {
-    if (s == "armed_night") return "Armée Nuit";
-    if (s == "armed_away")  return "Armée Absent";
-    if (s == "arming" || s == "pending") return "Temporisation";
-    if (s == "triggered")   return "DÉCLENCHÉE !";
-    return "Désarmée";
+    if (s == "armed_night") return i18n::kAlarmArmedNight;
+    if (s == "armed_away")  return i18n::kAlarmArmedAway;
+    if (s == "arming" || s == "pending") return i18n::kAlarmPending;
+    if (s == "triggered")   return i18n::kAlarmTriggered;
+    return i18n::kAlarmDisarmed;
 }
 
 lv_color_t map_alarm_color(const std::string& s) {
@@ -112,7 +107,7 @@ void UiDashboard::build_topbar(lv_obj_t* scr) {
     lv_obj_set_style_text_color(ico_top_, theme::col_text(), 0);
 
     lbl_top_title_ = lv_label_create(left);
-    lv_label_set_text(lbl_top_title_, "Panneau de contrôle");
+    lv_label_set_text(lbl_top_title_, i18n::kNavControlPanel);
     lv_obj_set_style_text_font(lbl_top_title_, &font_inter_48, 0);
     lv_obj_set_style_text_color(lbl_top_title_, theme::col_text(), 0);
 
@@ -326,10 +321,10 @@ void UiDashboard::build_bottom_bar(lv_obj_t* scr) {
         return b;
     };
 
-    btn_nav_panel_    = make_group_btn(icons::kSliders,     "Panneau de contrôle", true);
-    btn_nav_temps_    = make_group_btn(icons::kThermometer, "Températures",        true);
-    btn_nav_weather_  = make_group_btn(icons::kSun,         "Météo",               true);
-    btn_nav_energy_   = make_group_btn(icons::kBolt,        "Énergie",             false);
+    btn_nav_panel_    = make_group_btn(icons::kSliders,     i18n::kNavControlPanel, true);
+    btn_nav_temps_    = make_group_btn(icons::kThermometer, i18n::kNavTemperatures, true);
+    btn_nav_weather_  = make_group_btn(icons::kSun,         i18n::kNavWeather,      true);
+    btn_nav_energy_   = make_group_btn(icons::kBolt,        i18n::kNavEnergy,       false);
 
     lv_obj_add_event_cb(btn_nav_home_, [](lv_event_t* e) {
         static_cast<UiDashboard*>(lv_event_get_user_data(e))->select_page(PageId::LockScreen);
@@ -352,7 +347,7 @@ void UiDashboard::build_bottom_bar(lv_obj_t* scr) {
     lv_obj_set_width(nav_right, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_column(nav_right, 12, 0);
 
-    lv_obj_t* btn_sleep = theme::make_nav_button(nav_right, icons::kMoon, "Mettre en veille");
+    lv_obj_t* btn_sleep = theme::make_nav_button(nav_right, icons::kMoon, i18n::kNavSleep);
     lv_obj_add_event_cb(btn_sleep, [](lv_event_t* e) {
         static_cast<UiDashboard*>(lv_event_get_user_data(e))->enter_sleep();
     }, LV_EVENT_CLICKED, this);
@@ -416,7 +411,7 @@ void UiDashboard::rebuild_room_menu() {
     for (const auto& v : state_.vacuums()) if (!state_.is_entity_hidden(v.entity_id)) used_areas.insert(v.area_id);
 
     std::vector<std::pair<std::string, std::string>> rooms;
-    rooms.emplace_back(kAllAreasId, "Toutes les pièces");
+    rooms.emplace_back(kAllAreasId, i18n::kAllRooms);
     for (const auto& area : state_.areas()) {
         if (used_areas.count(area.area_id) > 0) {
             rooms.emplace_back(area.area_id, area.name);
@@ -473,7 +468,7 @@ void UiDashboard::rebuild_temps_room_menu() {
     for (const auto& h : state_.humidity_sensors()) if (!state_.is_entity_hidden(h.entity_id)) used_areas.insert(h.area_id);
 
     std::vector<std::pair<std::string, std::string>> rooms;
-    rooms.emplace_back(kAllAreasId, "Toutes les pièces");
+    rooms.emplace_back(kAllAreasId, i18n::kAllRooms);
     for (const auto& area : state_.areas()) {
         if (used_areas.count(area.area_id) > 0) {
             rooms.emplace_back(area.area_id, area.name);
@@ -543,10 +538,10 @@ void UiDashboard::rebuild_temps_pills() {
 
     struct PillDef { TempsTypeFilter filter; const char* icon; const char* label; bool visible; };
     const PillDef defs[] = {
-        {TempsTypeFilter::All,          icons::kMenu,        "Tous",         true},
-        {TempsTypeFilter::Thermostats,  icons::kSliders,     "Thermostats",  has_climates},
-        {TempsTypeFilter::Temperatures, icons::kThermometer, "Températures", has_temps},
-        {TempsTypeFilter::Humidity,     icons::kGlobe,       "Humidité",     has_hum},
+        {TempsTypeFilter::All,          icons::kMenu,        i18n::kFilterAll,          true},
+        {TempsTypeFilter::Thermostats,  icons::kSliders,     i18n::kFilterThermostats,  has_climates},
+        {TempsTypeFilter::Temperatures, icons::kThermometer, i18n::kFilterTemperatures, has_temps},
+        {TempsTypeFilter::Humidity,     icons::kGlobe,       i18n::kFilterHumidity,     has_hum},
     };
 
     struct PillCtx { UiDashboard* dash; TempsTypeFilter filter; };
@@ -571,10 +566,10 @@ void UiDashboard::rebuild_temps_pills() {
     lv_obj_set_style_bg_opa(spacer, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(spacer, 0, 0);
 
-    const char* sort_lbl = "Tri : Défaut";
-    if (temps_sort_ == TempsSortMode::NameAsc)        sort_lbl = "Tri : Nom (A-Z)";
-    else if (temps_sort_ == TempsSortMode::ValueAsc)  sort_lbl = "Tri : Valeur +";
-    else if (temps_sort_ == TempsSortMode::ValueDesc) sort_lbl = "Tri : Valeur -";
+    const char* sort_lbl = i18n::kSortDefault;
+    if (temps_sort_ == TempsSortMode::NameAsc)        sort_lbl = i18n::kSortName;
+    else if (temps_sort_ == TempsSortMode::ValueAsc)  sort_lbl = i18n::kSortValAsc;
+    else if (temps_sort_ == TempsSortMode::ValueDesc) sort_lbl = i18n::kSortValDesc;
 
     lv_obj_t* sort_btn = theme::make_icon_button(
         temps_pills_bar_, icons::kSliders, sort_lbl, LV_SIZE_CONTENT, 40, theme::col_btn());
@@ -609,11 +604,11 @@ void UiDashboard::rebuild_type_pills() {
 
     struct TypeDef { DeviceTypeFilter filter; const char* icon; const char* label; bool visible; };
     const TypeDef defs[] = {
-        {DeviceTypeFilter::All,     icons::kMenu,    "Tous",        true},
-        {DeviceTypeFilter::Lights,  icons::kSun,     "Lumières",    has_lights},
-        {DeviceTypeFilter::Covers,  icons::kArrowUp, "Volets",      has_covers},
-        {DeviceTypeFilter::Alarms,  icons::kShield,  "Alarmes",     has_alarms},
-        {DeviceTypeFilter::Vacuums, icons::kBolt,    "Aspirateurs", has_vacuums},
+        {DeviceTypeFilter::All,     icons::kMenu,    i18n::kFilterAll,     true},
+        {DeviceTypeFilter::Lights,  icons::kSun,     i18n::kFilterLights,  has_lights},
+        {DeviceTypeFilter::Covers,  icons::kArrowUp, i18n::kFilterCovers,  has_covers},
+        {DeviceTypeFilter::Alarms,  icons::kShield,  i18n::kFilterAlarms,  has_alarms},
+        {DeviceTypeFilter::Vacuums, icons::kBolt,    i18n::kFilterVacuums, has_vacuums},
     };
 
     struct TypeCtx { UiDashboard* dash; DeviceTypeFilter filter; };
@@ -640,7 +635,7 @@ void UiDashboard::rebuild_type_pills() {
 
     if (has_lights) {
         lv_obj_t* all_off_btn = theme::make_icon_button(
-            type_pills_bar_, icons::kPower, "Tout éteindre", LV_SIZE_CONTENT, 40, theme::col_red_dark());
+            type_pills_bar_, icons::kPower, i18n::kTurnOffAll, LV_SIZE_CONTENT, 40, theme::col_red_dark());
         lv_obj_set_style_pad_hor(all_off_btn, 14, 0);
         lv_obj_add_event_cb(all_off_btn, [](lv_event_t* e) {
             static_cast<UiDashboard*>(lv_event_get_user_data(e))->state_.turn_off_all_lights();
@@ -676,21 +671,19 @@ void UiDashboard::rebuild_entities_grid() {
         }
     };
 
-    append_group(DeviceTypeFilter::Lights, "Lumières & Prises", state_.lights(),
+    append_group(DeviceTypeFilter::Lights, i18n::kSecLights, state_.lights(),
         [&](const auto& l) { light_views_.push_back(create_light_card(entities_grid_, state_, l, device_modal_.get())); });
-    append_group(DeviceTypeFilter::Covers, "Volets", state_.covers(),
+    append_group(DeviceTypeFilter::Covers, i18n::kSecCovers, state_.covers(),
         [&](const auto& c) { cover_views_.push_back(create_cover_card(entities_grid_, state_, c, device_modal_.get())); });
-    append_group(DeviceTypeFilter::Alarms, "Alarmes", state_.alarms(),
+    append_group(DeviceTypeFilter::Alarms, i18n::kSecAlarms, state_.alarms(),
         [&](const auto& a) { alarm_views_.push_back(create_alarm_card(entities_grid_, state_, a, device_modal_.get())); });
-    append_group(DeviceTypeFilter::Vacuums, "Aspirateurs robots", state_.vacuums(),
+    append_group(DeviceTypeFilter::Vacuums, i18n::kSecVacuums, state_.vacuums(),
         [&](const auto& v) { vacuum_views_.push_back(create_vacuum_card(entities_grid_, state_, v, device_modal_.get())); });
 
     if (light_views_.empty() && cover_views_.empty() && alarm_views_.empty() && vacuum_views_.empty()) {
         lv_obj_t* empty_lbl = lv_label_create(entities_grid_);
         lv_label_set_text(empty_lbl,
-            state_.is_loading_devices()
-                ? "Chargement des appareils depuis Home Assistant..."
-                : "Aucun appareil disponible dans cette pièce pour le moment.");
+            state_.is_loading_devices() ? i18n::kLoadingDevices : i18n::kEmptyRoom);
         lv_obj_set_style_text_font(empty_lbl, &font_inter_24, 0);
         lv_obj_set_style_text_color(empty_lbl,
             state_.is_loading_devices() ? theme::col_amber() : theme::col_text_muted(), 0);
@@ -743,7 +736,7 @@ void UiDashboard::rebuild_temperatures_grid() {
             std::sort(items.begin(), items.end(), [](const auto& a, const auto& b) { return a.current_temp > b.current_temp; });
         }
         if (!items.empty()) {
-            if (active_temps_type_ == TempsTypeFilter::All) add_section_header(temps_grid_, "Thermostats");
+            if (active_temps_type_ == TempsTypeFilter::All) add_section_header(temps_grid_, i18n::kSecThermostats);
             for (const auto& c : items) {
                 climate_views_.push_back(create_thermostat_card(temps_grid_, state_, c, device_modal_.get()));
             }
@@ -771,15 +764,13 @@ void UiDashboard::rebuild_temperatures_grid() {
         }
     };
 
-    append_sensors(TempsTypeFilter::Temperatures, "Températures", state_.temp_sensors());
-    append_sensors(TempsTypeFilter::Humidity, "Humidité", state_.humidity_sensors());
+    append_sensors(TempsTypeFilter::Temperatures, i18n::kSecTemperatures, state_.temp_sensors());
+    append_sensors(TempsTypeFilter::Humidity, i18n::kSecHumidity, state_.humidity_sensors());
 
     if (climate_views_.empty() && sensor_views_.empty()) {
         lv_obj_t* empty_lbl = lv_label_create(temps_grid_);
         lv_label_set_text(empty_lbl,
-            state_.is_loading_devices()
-                ? "Chargement des appareils depuis Home Assistant..."
-                : "Aucun thermostat ou capteur disponible.");
+            state_.is_loading_devices() ? i18n::kLoadingDevices : i18n::kEmptyTemps);
         lv_obj_set_style_text_font(empty_lbl, &font_inter_24, 0);
         lv_obj_set_style_text_color(empty_lbl,
             state_.is_loading_devices() ? theme::col_amber() : theme::col_text_muted(), 0);
@@ -862,23 +853,23 @@ void UiDashboard::select_page(PageId page) {
 
         if (is_panel) {
             lv_label_set_text(ico_top_, icons::kSliders);
-            lv_label_set_text(lbl_top_title_, "Panneau de contrôle");
+            lv_label_set_text(lbl_top_title_, i18n::kNavControlPanel);
             lv_obj_remove_flag(control_panel_, LV_OBJ_FLAG_HIDDEN);
         } else if (is_temps) {
             lv_label_set_text(ico_top_, icons::kThermometer);
-            lv_label_set_text(lbl_top_title_, "Températures");
+            lv_label_set_text(lbl_top_title_, i18n::kNavTemperatures);
             lv_obj_remove_flag(temps_panel_, LV_OBJ_FLAG_HIDDEN);
         } else if (is_weather) {
             lv_label_set_text(ico_top_, icons::kSun);
-            lv_label_set_text(lbl_top_title_, "Météo");
+            lv_label_set_text(lbl_top_title_, i18n::kNavWeather);
             lv_obj_remove_flag(weather_view_->root(), LV_OBJ_FLAG_HIDDEN);
         } else if (is_energy) {
             lv_label_set_text(ico_top_, icons::kBolt);
-            lv_label_set_text(lbl_top_title_, "Énergie");
+            lv_label_set_text(lbl_top_title_, i18n::kNavEnergy);
             lv_obj_remove_flag(energy_view_->root(), LV_OBJ_FLAG_HIDDEN);
         } else {
             lv_label_set_text(ico_top_, icons::kGear);
-            lv_label_set_text(lbl_top_title_, "Paramètres");
+            lv_label_set_text(lbl_top_title_, i18n::kNavSettings);
             lv_obj_remove_flag(settings_->root(), LV_OBJ_FLAG_HIDDEN);
         }
     }
@@ -936,9 +927,9 @@ void UiDashboard::update_clock() {
 #endif
     char buf[64];
     std::snprintf(buf, sizeof(buf), "%s %d %s  %02d:%02d",
-                  kDaysShortFr[tm_now.tm_wday % 7],
+                  i18n::kDaysShort[tm_now.tm_wday % 7],
                   tm_now.tm_mday,
-                  kMonthsShortFr[tm_now.tm_mon % 12],
+                  i18n::kMonthsShort[tm_now.tm_mon % 12],
                   tm_now.tm_hour,
                   tm_now.tm_min);
     lv_label_set_text(lbl_top_datetime_, buf);
@@ -1045,13 +1036,13 @@ void UiDashboard::sync_values() {
 
     char buf[96];
     if (has_out && has_in) {
-        std::snprintf(buf, sizeof(buf), "%.0f°C dehors • %.0f°C dedans", out_val, in_val);
+        std::snprintf(buf, sizeof(buf), i18n::kTopTempsBothFmt, out_val, in_val);
     } else if (has_out) {
-        std::snprintf(buf, sizeof(buf), "%.0f°C dehors", out_val);
+        std::snprintf(buf, sizeof(buf), i18n::kTopTempsOutFmt, out_val);
     } else if (has_in) {
-        std::snprintf(buf, sizeof(buf), "%.0f°C dedans", in_val);
+        std::snprintf(buf, sizeof(buf), i18n::kTopTempsInFmt, in_val);
     } else {
-        std::snprintf(buf, sizeof(buf), "Températures indisponibles");
+        std::snprintf(buf, sizeof(buf), "%s", i18n::kTopTempsUnavailable);
     }
     lv_label_set_text(lbl_top_temps_, buf);
 

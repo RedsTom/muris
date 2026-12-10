@@ -1,4 +1,5 @@
 #include "ui_lockscreen.hpp"
+#include "../app/i18n.hpp"
 #include "ui_theme.hpp"
 #include "assets/ui_fonts.h"
 #include "assets/ui_images.h"
@@ -8,14 +9,6 @@
 
 namespace ui {
 namespace {
-
-constexpr const char* kDaysFr[] = {
-    "Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"
-};
-constexpr const char* kMonthsFr[] = {
-    "janvier", "février", "mars", "avril", "mai", "juin",
-    "juillet", "août", "septembre", "octobre", "novembre", "décembre"
-};
 
 const lv_image_dsc_t* weather_image_for(app::WeatherCondition cond) {
     switch (cond) {
@@ -196,9 +189,9 @@ void LockScreenView::sync(const app::AppState& state) {
 
     char buf[96];
     std::snprintf(buf, sizeof(buf), "%s %d %s %d",
-                  kDaysFr[tm_now.tm_wday % 7],
+                  i18n::kDaysFull[tm_now.tm_wday % 7],
                   tm_now.tm_mday,
-                  kMonthsFr[tm_now.tm_mon % 12],
+                  i18n::kMonthsFull[tm_now.tm_mon % 12],
                   tm_now.tm_year + 1900);
     lv_label_set_text(lbl_date_, buf);
 
@@ -215,7 +208,7 @@ void LockScreenView::sync(const app::AppState& state) {
         lv_obj_remove_flag(weather_row_, LV_OBJ_FLAG_HIDDEN);
         lv_image_set_src(img_weather_, weather_image_for(w.condition));
         lv_label_set_text(lbl_weather_title_, w.label.c_str());
-        std::snprintf(buf, sizeof(buf), "Entre %.0f°C et %.0f°C", w.temp_low, w.temp_high);
+        std::snprintf(buf, sizeof(buf), i18n::kWeatherBetweenFmt, w.temp_low, w.temp_high);
         lv_label_set_text(lbl_weather_range_, buf);
     } else {
         lv_obj_add_flag(weather_row_, LV_OBJ_FLAG_HIDDEN);

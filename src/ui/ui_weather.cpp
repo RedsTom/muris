@@ -1,4 +1,5 @@
 #include "ui_weather.hpp"
+#include "../app/i18n.hpp"
 #include "assets/ui_fonts.h"
 #include "assets/ui_images.h"
 #include "ui_theme.hpp"
@@ -30,14 +31,13 @@ lv_obj_t* make_scaled_weather_icon(lv_obj_t* parent, app::WeatherCondition cond,
     return img;
 }
 
-const char* wind_dir_fr(float bearing) {
-    static constexpr const char* kDirs[] = {"N", "NE", "E", "SE", "S", "SO", "O", "NO"};
+const char* wind_dir_tr(float bearing) {
     int idx = static_cast<int>((bearing + 22.5f) / 45.0f) % 8;
     if (idx < 0) idx += 8;
-    return kDirs[idx];
+    return i18n::kWindDirs[idx];
 }
 
-std::string format_hour_fr(const std::string& iso) {
+std::string format_hour_tr(const std::string& iso) {
     const auto t_pos = iso.find('T');
     if (t_pos != std::string::npos && iso.size() >= t_pos + 6) {
         return iso.substr(t_pos + 1, 2) + "h" + iso.substr(t_pos + 4, 2);
@@ -45,12 +45,7 @@ std::string format_hour_fr(const std::string& iso) {
     return iso.size() > 5 ? iso.substr(0, 5) : iso;
 }
 
-std::string format_day_fr(const std::string& iso) {
-    static constexpr const char* kDays[] = {"Dim.", "Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam."};
-    static constexpr const char* kMonths[] = {
-        "janv.", "févr.", "mars", "avr.", "mai", "juin",
-        "juil.", "août", "sept.", "oct.", "nov.", "déc."
-    };
+std::string format_day_tr(const std::string& iso) {
     int y = 0, m = 0, d = 0;
     if (std::sscanf(iso.c_str(), "%d-%d-%d", &y, &m, &d) == 3 && m >= 1 && m <= 12) {
         std::tm tm_val{};
@@ -61,7 +56,7 @@ std::string format_day_fr(const std::string& iso) {
         if (std::mktime(&tm_val) != -1) {
             char buf[32];
             std::snprintf(buf, sizeof(buf), "%s %d %s",
-                          kDays[tm_val.tm_wday % 7], d, kMonths[(m - 1) % 12]);
+                          i18n::kDaysShort[tm_val.tm_wday % 7], d, i18n::kMonthsShort[(m - 1) % 12]);
             return buf;
         }
     }
@@ -119,7 +114,7 @@ void WeatherView::rebuild(const app::AppState& state) {
     const auto& w = state.weather();
     if (!w.available) {
         lv_obj_t* empty = lv_label_create(root_);
-        lv_label_set_text(empty, "Aucune donnée météo disponible.");
+        lv_label_set_text(empty, i18n::kWeatherUnavailable);
         lv_obj_set_style_text_font(empty, &font_inter_24, 0);
         lv_obj_set_style_text_color(empty, theme::col_text_muted(), 0);
         return;
@@ -181,10 +176,10 @@ void WeatherView::rebuild(const app::AppState& state) {
 
     char mm_buf[64];
     if (w.has_apparent_temp) {
-        std::snprintf(mm_buf, sizeof(mm_buf), "Min %.0f° • Max %.0f° • Ressenti %.0f°",
+        std::snprintf(mm_buf, sizeof(mm_buf), i18n::kWeatherMinMaxFeelsFmt,
                       w.temp_low, w.temp_high, w.apparent_temp);
     } else {
-        std::snprintf(mm_buf, sizeof(mm_buf), "Min %.0f° • Max %.0f°", w.temp_low, w.temp_high);
+        std::snprintf(mm_buf, sizeof(mm_buf), i18n::kWeatherMinMaxFmt, w.temp_low, w.temp_high);
     }
     lv_obj_t* mm_lbl = lv_label_create(right_col);
     lv_label_set_text(mm_lbl, mm_buf);
@@ -208,42 +203,42 @@ void WeatherView::rebuild(const app::AppState& state) {
         char val[48];
         if (w.has_humidity) {
             std::snprintf(val, sizeof(val), "%.0f %%", w.humidity);
-            add_metric_pill(metrics, "Humidité", val);
+            add_metric_pill(metrics, i18n::kWeatherHumidity, val);
         }
         if (w.has_wind_speed) {
             if (w.has_wind_bearing) {
                 std::snprintf(val, sizeof(val), "%.0f %s (%s)",
-                              w.wind_speed, w.wind_speed_unit.c_str(), wind_dir_fr(w.wind_bearing));
+                              w.wind_speed, w.wind_speed_unit.c_str(), wind_dir_tr(w.wind_bearing));
             } else {
                 std::snprintf(val, sizeof(val), "%.0f %s", w.wind_speed, w.wind_speed_unit.c_str());
             }
-            add_metric_pill(metrics, "Vent", val);
+            add_metric_pill(metrics, i18n::kWeatherWind, val);
         }
         if (w.has_pressure) {
             std::snprintf(val, sizeof(val), "%.0f %s", w.pressure, w.pressure_unit.c_str());
-            add_metric_pill(metrics, "Pression", val);
+            add_metric_pill(metrics, i18n::kWeatherPressure, val);
         }
         if (w.has_uv_index) {
             std::snprintf(val, sizeof(val), "%.1f", w.uv_index);
-            add_metric_pill(metrics, "Indice UV", val);
+            add_metric_pill(metrics, i18n::kWeatherUv, val);
         }
         if (w.has_visibility) {
             std::snprintf(val, sizeof(val), "%.1f %s", w.visibility, w.visibility_unit.c_str());
-            add_metric_pill(metrics, "Visibilité", val);
+            add_metric_pill(metrics, i18n::kWeatherVisibility, val);
         }
         if (w.has_dew_point) {
             std::snprintf(val, sizeof(val), "%.1f°C", w.dew_point);
-            add_metric_pill(metrics, "Point de rosée", val);
+            add_metric_pill(metrics, i18n::kWeatherDewPoint, val);
         }
         if (w.has_cloud_coverage) {
             std::snprintf(val, sizeof(val), "%.0f %%", w.cloud_coverage);
-            add_metric_pill(metrics, "Nébulosité", val);
+            add_metric_pill(metrics, i18n::kWeatherClouds, val);
         }
     }
 
     // 2. Hourly forecast strip
     if (!w.hourly_forecast.empty()) {
-        add_section_title(root_, "Prévisions heure par heure");
+        add_section_title(root_, i18n::kWeatherHourly);
         lv_obj_t* strip = lv_obj_create(root_);
         lv_obj_set_width(strip, LV_PCT(100));
         lv_obj_set_height(strip, LV_SIZE_CONTENT);
@@ -267,7 +262,7 @@ void WeatherView::rebuild(const app::AppState& state) {
             lv_obj_set_style_pad_row(card, 8, 0);
 
             lv_obj_t* hr = lv_label_create(card);
-            lv_label_set_text(hr, format_hour_fr(item.datetime).c_str());
+            lv_label_set_text(hr, format_hour_tr(item.datetime).c_str());
             lv_obj_set_style_text_font(hr, &font_inter_18, 0);
             lv_obj_set_style_text_color(hr, theme::col_text_muted(), 0);
 
@@ -287,7 +282,7 @@ void WeatherView::rebuild(const app::AppState& state) {
                 if (item.has_precip_prob && item.has_precipitation && item.precipitation > 0.0f) {
                     std::snprintf(buf, sizeof(buf), "%d%% • %.1fmm", item.precip_prob, item.precipitation);
                 } else if (item.has_precip_prob) {
-                    std::snprintf(buf, sizeof(buf), "%d%% pluie", item.precip_prob);
+                    std::snprintf(buf, sizeof(buf), i18n::kWeatherRainPctFmt, item.precip_prob);
                 } else {
                     std::snprintf(buf, sizeof(buf), "%.1f mm", item.precipitation);
                 }
@@ -301,7 +296,7 @@ void WeatherView::rebuild(const app::AppState& state) {
 
     // 3. Daily forecast list
     if (!w.daily_forecast.empty()) {
-        add_section_title(root_, "Prévisions jour par jour");
+        add_section_title(root_, i18n::kWeatherDaily);
         for (const auto& item : w.daily_forecast) {
             lv_obj_t* row = lv_obj_create(root_);
             theme::style_card(row);
@@ -313,7 +308,7 @@ void WeatherView::rebuild(const app::AppState& state) {
             lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
             lv_obj_t* day_lbl = lv_label_create(row);
-            lv_label_set_text(day_lbl, format_day_fr(item.datetime).c_str());
+            lv_label_set_text(day_lbl, format_day_tr(item.datetime).c_str());
             lv_obj_set_width(day_lbl, 180);
             lv_obj_set_style_text_font(day_lbl, &font_inter_24, 0);
             lv_obj_set_style_text_color(day_lbl, theme::col_text(), 0);
@@ -335,9 +330,9 @@ void WeatherView::rebuild(const app::AppState& state) {
             if (item.has_precip_prob && item.has_precipitation) {
                 std::snprintf(ex, sizeof(ex), "%d%% • %.1f mm", item.precip_prob, item.precipitation);
             } else if (item.has_precip_prob) {
-                std::snprintf(ex, sizeof(ex), "Pluie : %d%%", item.precip_prob);
+                std::snprintf(ex, sizeof(ex), i18n::kWeatherRainLabelFmt, item.precip_prob);
             } else if (item.has_wind_speed) {
-                std::snprintf(ex, sizeof(ex), "Vent %.0f %s", item.wind_speed, w.wind_speed_unit.c_str());
+                std::snprintf(ex, sizeof(ex), i18n::kWeatherWindFmt, item.wind_speed, w.wind_speed_unit.c_str());
             }
             lv_label_set_text(extra_lbl, ex);
 

@@ -41,3 +41,8 @@ set_source_files_properties(
     "../../src/ui/ui_dashboard.cpp"
     PROPERTIES COMPILE_FLAGS "-std=gnu++17"
 )
+if(DEFINED MURIS_LANG AND MURIS_LANG STREQUAL "en")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MURIS_LANG_EN)
+else()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MURIS_LANG_FR)
+endif()

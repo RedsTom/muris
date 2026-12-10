@@ -1,4 +1,5 @@
 #include "ui_widgets.hpp"
+#include "../app/i18n.hpp"
 #include "ui_device_modal.hpp"
 #include "ui_theme.hpp"
 #include "assets/ui_fonts.h"
@@ -61,10 +62,10 @@ void LightCardView::sync(const app::LightEntity& entity) const {
     }
     if (entity.is_on && entity.supports_brightness) {
         char buf[32];
-        std::snprintf(buf, sizeof(buf), "Allumée • %d%%", entity.brightness_pct);
+        std::snprintf(buf, sizeof(buf), i18n::kLightOnPctFmt, entity.brightness_pct);
         lv_label_set_text(state_lbl, buf);
     } else {
-        lv_label_set_text(state_lbl, entity.is_on ? "Allumée" : "Éteinte");
+        lv_label_set_text(state_lbl, entity.is_on ? i18n::kLightOn : i18n::kLightOff);
     }
     lv_obj_set_style_text_color(state_lbl, entity.is_on ? theme::col_amber() : theme::col_text_muted(), 0);
 }
@@ -78,7 +79,7 @@ void CoverCardView::sync(const app::CoverEntity& entity) const {
 
 void ThermostatCardView::sync(const app::ClimateEntity& entity) const {
     char buf[48];
-    std::snprintf(buf, sizeof(buf), "Actuelle : %.1f°C", entity.current_temp);
+    std::snprintf(buf, sizeof(buf), i18n::kCurrentTempFmt, entity.current_temp);
     lv_label_set_text(current_lbl, buf);
 
     std::snprintf(buf, sizeof(buf), "%.1f°C", entity.target_temp);
@@ -88,10 +89,10 @@ void ThermostatCardView::sync(const app::ClimateEntity& entity) const {
     const bool is_cool = (entity.hvac_mode == "cool");
     const bool is_off  = (entity.hvac_mode == "off" || entity.hvac_mode.empty());
 
-    const char* mode_txt = "Arrêt";
-    if (is_heat) mode_txt = "Chauffage";
-    else if (is_cool) mode_txt = "Clim";
-    else if (entity.hvac_mode == "auto" || entity.hvac_mode == "heat_cool") mode_txt = "Auto";
+    const char* mode_txt = i18n::kModeOff;
+    if (is_heat) mode_txt = i18n::kModeHeat;
+    else if (is_cool) mode_txt = i18n::kModeCool;
+    else if (entity.hvac_mode == "auto" || entity.hvac_mode == "heat_cool") mode_txt = i18n::kModeAuto;
     else if (!is_off) mode_txt = entity.hvac_mode.c_str();
 
     lv_color_t accent = is_heat ? theme::col_amber() : (is_cool ? theme::col_primary() : theme::col_text_muted());
@@ -118,13 +119,13 @@ void TempSensorCardView::sync(const app::TempSensorEntity& entity) const {
 }
 
 void VacuumCardView::sync(const app::VacuumEntity& entity) const {
-    const char* st = "Inactif";
+    const char* st = i18n::kVacIdle;
     lv_color_t col = theme::col_text_muted();
-    if (entity.state == "cleaning")       { st = "Nettoyage"; col = theme::col_green(); }
-    else if (entity.state == "docked")    { st = "Sur base";  col = theme::col_primary(); }
-    else if (entity.state == "paused")    { st = "En pause";  col = theme::col_amber(); }
-    else if (entity.state == "returning") { st = "Retour";    col = theme::col_amber(); }
-    else if (entity.state == "error")     { st = "Erreur";    col = theme::col_red(); }
+    if (entity.state == "cleaning")       { st = i18n::kVacCleaning;  col = theme::col_green(); }
+    else if (entity.state == "docked")    { st = i18n::kVacDocked;    col = theme::col_primary(); }
+    else if (entity.state == "paused")    { st = i18n::kVacPaused;    col = theme::col_amber(); }
+    else if (entity.state == "returning") { st = i18n::kVacReturning; col = theme::col_amber(); }
+    else if (entity.state == "error")     { st = i18n::kVacError;     col = theme::col_red(); }
 
     char buf[48];
     if (entity.battery_level >= 0) {
@@ -179,7 +180,7 @@ LightCardView create_light_card(
     lv_obj_set_style_text_color(title, theme::col_text(), 0);
 
     lv_obj_t* state_lbl = lv_label_create(btn);
-    lv_label_set_text(state_lbl, "Éteinte");
+    lv_label_set_text(state_lbl, i18n::kLightOff);
     lv_obj_set_style_text_font(state_lbl, &font_inter_18, 0);
     lv_obj_set_style_text_color(state_lbl, theme::col_text_muted(), 0);
 
@@ -240,9 +241,9 @@ CoverCardView create_cover_card(
     lv_obj_set_style_pad_column(row, 10, 0);
     struct BtnDef { const char* icon; const char* label; app::CoverCommand cmd; };
     const BtnDef defs[] = {
-        {icons::kArrowUp,   "Ouvrir", app::CoverCommand::Open},
-        {icons::kStop,      "Stop",   app::CoverCommand::Stop},
-        {icons::kArrowDown, "Fermer", app::CoverCommand::Close},
+        {icons::kArrowUp,   i18n::kCoverOpen,  app::CoverCommand::Open},
+        {icons::kStop,      i18n::kCoverStop,  app::CoverCommand::Stop},
+        {icons::kArrowDown, i18n::kCoverClose, app::CoverCommand::Close},
     };
     for (const auto& d : defs) {
         lv_obj_t* b = theme::make_icon_button(row, d.icon, d.label, 0, 44, theme::col_surface_alt());
@@ -304,7 +305,7 @@ ThermostatCardView create_thermostat_card(
     lv_obj_set_style_text_font(title, &font_inter_24, 0);
     lv_obj_set_style_text_color(title, theme::col_text(), 0);
 
-    lv_obj_t* mode_btn = theme::make_button(hdr, "Arrêt", LV_SIZE_CONTENT, 34, theme::col_surface_alt(), &font_inter_18);
+    lv_obj_t* mode_btn = theme::make_button(hdr, i18n::kModeOff, LV_SIZE_CONTENT, 34, theme::col_surface_alt(), &font_inter_18);
     lv_obj_set_style_pad_hor(mode_btn, 12, 0);
     lv_obj_set_style_radius(mode_btn, 10, 0);
     auto* mode_ctx = attach_ctx(mode_btn, EntityCtx{&state, entity.entity_id});
@@ -395,9 +396,9 @@ AlarmCardView create_alarm_card(
     lv_obj_set_style_pad_column(row, 10, 0);
     struct AlarmBtnDef { const char* icon; const char* label; lv_color_t bg; const char* service; };
     const AlarmBtnDef defs[] = {
-        {icons::kUnlock, "Désarmer", theme::col_green_dark(), "alarm_disarm"},
-        {icons::kMoon,   "Nuit",     theme::col_amber_dark(), "alarm_arm_night"},
-        {icons::kLock,   "Absent",   theme::col_red_dark(),   "alarm_arm_away"},
+        {icons::kUnlock, i18n::kAlarmDisarm, theme::col_green_dark(), "alarm_disarm"},
+        {icons::kMoon,   i18n::kAlarmNight,  theme::col_amber_dark(), "alarm_arm_night"},
+        {icons::kLock,   i18n::kAlarmAway,   theme::col_red_dark(),   "alarm_arm_away"},
     };
     for (const auto& d : defs) {
         lv_obj_t* b = theme::make_icon_button(row, d.icon, d.label, 0, 44, d.bg);
@@ -495,9 +496,9 @@ VacuumCardView create_vacuum_card(
     lv_obj_set_style_pad_column(row, 10, 0);
     struct VacBtnDef { const char* icon; const char* label; const char* service; };
     const VacBtnDef defs[] = {
-        {icons::kBolt, "Démarrer", "start"},
-        {icons::kStop, "Pause",    "pause"},
-        {icons::kHome, "Base",     "return_to_base"},
+        {icons::kBolt, i18n::kVacStart, "start"},
+        {icons::kStop, i18n::kVacPause, "pause"},
+        {icons::kHome, i18n::kVacDock,  "return_to_base"},
     };
     for (const auto& d : defs) {
         lv_obj_t* b = theme::make_icon_button(row, d.icon, d.label, 0, 44, theme::col_surface_alt());

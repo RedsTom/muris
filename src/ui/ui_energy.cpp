@@ -1,4 +1,5 @@
 #include "ui_energy.hpp"
+#include "../app/i18n.hpp"
 #include "assets/ui_fonts.h"
 #include "ui_theme.hpp"
 
@@ -11,11 +12,6 @@ namespace ui {
 namespace {
 
 std::string format_day_title(int day_offset) {
-    static constexpr const char* kDays[] = {"Dim.", "Lun.", "Mar.", "Mer.", "Jeu.", "Ven.", "Sam."};
-    static constexpr const char* kMonths[] = {
-        "janv.", "févr.", "mars", "avr.", "mai", "juin",
-        "juil.", "août", "sept.", "oct.", "nov.", "déc."
-    };
     std::time_t now = std::time(nullptr);
     std::tm tm_loc{};
 #ifdef _WIN32
@@ -29,14 +25,14 @@ std::string format_day_title(int day_offset) {
 
     char buf[64];
     if (day_offset == 0) {
-        std::snprintf(buf, sizeof(buf), "Aujourd'hui • %s %d %s",
-                      kDays[tm_loc.tm_wday % 7], tm_loc.tm_mday, kMonths[tm_loc.tm_mon % 12]);
+        std::snprintf(buf, sizeof(buf), i18n::kTodayFmt,
+                      i18n::kDaysShort[tm_loc.tm_wday % 7], tm_loc.tm_mday, i18n::kMonthsShort[tm_loc.tm_mon % 12]);
     } else if (day_offset == -1) {
-        std::snprintf(buf, sizeof(buf), "Hier • %s %d %s",
-                      kDays[tm_loc.tm_wday % 7], tm_loc.tm_mday, kMonths[tm_loc.tm_mon % 12]);
+        std::snprintf(buf, sizeof(buf), i18n::kYesterdayFmt,
+                      i18n::kDaysShort[tm_loc.tm_wday % 7], tm_loc.tm_mday, i18n::kMonthsShort[tm_loc.tm_mon % 12]);
     } else {
         std::snprintf(buf, sizeof(buf), "%s %d %s %d",
-                      kDays[tm_loc.tm_wday % 7], tm_loc.tm_mday, kMonths[tm_loc.tm_mon % 12], tm_loc.tm_year + 1900);
+                      i18n::kDaysShort[tm_loc.tm_wday % 7], tm_loc.tm_mday, i18n::kMonthsShort[tm_loc.tm_mon % 12], tm_loc.tm_year + 1900);
     }
     return buf;
 }
@@ -172,7 +168,7 @@ void add_meter_section(
             lv_obj_t* val_row = theme::make_row(card, LV_SIZE_CONTENT, LV_FLEX_ALIGN_SPACE_BETWEEN);
             lv_obj_t* val = lv_label_create(val_row);
             if (loading) {
-                lv_label_set_text(val, "Chargement...");
+                lv_label_set_text(val, i18n::kLoadingShort);
                 lv_obj_set_style_text_font(val, &font_inter_24, 0);
                 lv_obj_set_style_text_color(val, theme::col_amber(), 0);
             } else if (m.available) {
@@ -182,7 +178,7 @@ void add_meter_section(
                 lv_obj_set_style_text_font(val, &font_inter_32, 0);
                 lv_obj_set_style_text_color(val, accent, 0);
             } else {
-                lv_label_set_text(val, "Aucune donnée");
+                lv_label_set_text(val, i18n::kNoData);
                 lv_obj_set_style_text_font(val, &font_inter_24, 0);
                 lv_obj_set_style_text_color(val, theme::col_text_muted(), 0);
             }
@@ -220,7 +216,7 @@ void EnergyView::rebuild(app::AppState& state) {
     const auto& en = state.energy();
     if (!en.available) {
         lv_obj_t* empty = lv_label_create(root_);
-        lv_label_set_text(empty, "Aucun compteur d'énergie configuré.");
+        lv_label_set_text(empty, i18n::kEnergyEmpty);
         lv_obj_set_style_text_font(empty, &font_inter_24, 0);
         lv_obj_set_style_text_color(empty, theme::col_text_muted(), 0);
         return;
@@ -235,7 +231,7 @@ void EnergyView::rebuild(app::AppState& state) {
     lv_obj_set_flex_flow(nav, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(nav, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
-    lv_obj_t* prev_btn = theme::make_button(nav, "< Jour précédent", 170, 42, theme::col_btn(), &font_inter_18);
+    lv_obj_t* prev_btn = theme::make_button(nav, i18n::kPrevDay, 170, 42, theme::col_btn(), &font_inter_18);
     lv_obj_add_event_cb(prev_btn, [](lv_event_t* e) {
         static_cast<app::AppState*>(lv_event_get_user_data(e))->shift_energy_day(-1);
     }, LV_EVENT_CLICKED, &state);
@@ -245,7 +241,7 @@ void EnergyView::rebuild(app::AppState& state) {
     lv_obj_set_style_text_font(day_lbl, &font_inter_24, 0);
     lv_obj_set_style_text_color(day_lbl, theme::col_text(), 0);
 
-    lv_obj_t* next_btn = theme::make_button(nav, "Jour suivant >", 170, 42, theme::col_btn(), &font_inter_18);
+    lv_obj_t* next_btn = theme::make_button(nav, i18n::kNextDay, 170, 42, theme::col_btn(), &font_inter_18);
     if (en.day_offset >= 0) {
         lv_obj_add_state(next_btn, LV_STATE_DISABLED);
         lv_obj_set_style_opa(next_btn, LV_OPA_40, 0);
@@ -254,8 +250,8 @@ void EnergyView::rebuild(app::AppState& state) {
         static_cast<app::AppState*>(lv_event_get_user_data(e))->shift_energy_day(+1);
     }, LV_EVENT_CLICKED, &state);
 
-    add_meter_section(root_, "Électricité", icons::kBolt, theme::col_amber(), en.electricity, en.loading);
-    add_meter_section(root_, "Eau", icons::kGlobe, theme::col_primary(), en.water, en.loading);
+    add_meter_section(root_, i18n::kElectricity, icons::kBolt, theme::col_amber(), en.electricity, en.loading);
+    add_meter_section(root_, i18n::kWater, icons::kGlobe, theme::col_primary(), en.water, en.loading);
 }
 
 } // namespace ui

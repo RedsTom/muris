@@ -19,7 +19,8 @@ Séparation stricte entre logique portable et implémentations matérielles/OS :
 Le projet utilise `mise` + `xmake` (configuré dans `mise.toml` et `xmake.lua`) :
 
 ```powershell
-# Compiler le simulateur Windows
+# Compiler le simulateur Windows (fr par défaut, ou --lang=en)
+mise exec -- xmake f --lang=fr -y
 mise exec -- xmake -y
 
 # Reconstruire proprement (obligatoire après ajout d'un nouveau .cpp dans src/)

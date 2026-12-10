@@ -1,4 +1,5 @@
 #include "ui_device_modal.hpp"
+#include "../app/i18n.hpp"
 #include "assets/ui_fonts.h"
 #include "ui_theme.hpp"
 
@@ -30,24 +31,24 @@ lv_obj_t* make_preset_btn(lv_obj_t* parent, const char* text, lv_coord_t height 
 }
 
 const char* translate_hvac_mode(const std::string& m) {
-    if (m == "off")       return "Éteint";
-    if (m == "heat")      return "Chauffage";
-    if (m == "cool")      return "Climatisation";
-    if (m == "heat_cool" || m == "auto") return "Auto";
-    if (m == "dry")       return "Déshum.";
-    if (m == "fan_only")  return "Ventilation";
+    if (m == "off")       return i18n::kModeOff;
+    if (m == "heat")      return i18n::kModeHeat;
+    if (m == "cool")      return i18n::kModeCool;
+    if (m == "heat_cool" || m == "auto") return i18n::kModeAuto;
+    if (m == "dry")       return i18n::kModeDry;
+    if (m == "fan_only")  return i18n::kModeFan;
     return m.c_str();
 }
 
 const char* translate_preset_mode(const std::string& p) {
-    if (p == "none")     return "Normal";
-    if (p == "eco")      return "Éco";
-    if (p == "comfort")  return "Confort";
-    if (p == "boost")    return "Boost";
-    if (p == "away")     return "Absent";
-    if (p == "sleep")    return "Nuit";
-    if (p == "home")     return "Présent";
-    if (p == "activity") return "Activité";
+    if (p == "none")     return i18n::kPresetNone;
+    if (p == "eco")      return i18n::kPresetEco;
+    if (p == "comfort")  return i18n::kPresetComfort;
+    if (p == "boost")    return i18n::kPresetBoost;
+    if (p == "away")     return i18n::kPresetAway;
+    if (p == "sleep")    return i18n::kPresetSleep;
+    if (p == "home")     return i18n::kPresetHome;
+    if (p == "activity") return i18n::kPresetActivity;
     return p.c_str();
 }
 
@@ -117,7 +118,7 @@ DeviceDetailModal::DeviceDetailModal(lv_obj_t* parent, app::AppState& state) : s
     lv_obj_set_style_text_font(subtitle_lbl_, &font_inter_18, 0);
     lv_obj_set_style_text_color(subtitle_lbl_, theme::col_text_muted(), 0);
 
-    lv_obj_t* close_btn = theme::make_button(header, "Fermer", 104, 42, theme::col_btn(), &font_inter_18);
+    lv_obj_t* close_btn = theme::make_button(header, i18n::kClose, 104, 42, theme::col_btn(), &font_inter_18);
     lv_obj_set_style_text_color(lv_obj_get_child(close_btn, 0), theme::col_text_muted(), 0);
     lv_obj_add_event_cb(close_btn, [](lv_event_t* e) {
         static_cast<DeviceDetailModal*>(lv_event_get_user_data(e))->close();
@@ -210,7 +211,7 @@ void DeviceDetailModal::open_alarm_pin(const std::string& entity_id) {
     for (const auto& a : state_.alarms()) {
         if (a.entity_id == entity_id) {
             pin_code_.clear();
-            begin_open(Mode::AlarmPin, entity_id, icons::kShield, a.name, "Entrez le code pour désarmer");
+            begin_open(Mode::AlarmPin, entity_id, icons::kShield, a.name, i18n::kAlarmEnterPin);
             lv_obj_set_style_text_color(icon_lbl_, theme::col_green(), 0);
             build_alarm_pin_body();
             return;
@@ -245,7 +246,7 @@ void DeviceDetailModal::build_light_body() {
 
     toggle_btn_ = theme::make_button(
         body_,
-        target->is_on ? "Allumée (appuyer pour éteindre)" : "Éteinte (appuyer pour allumer)",
+        target->is_on ? i18n::kLightModalOn : i18n::kLightModalOff,
         LV_PCT(100),
         54,
         target->is_on ? theme::col_amber_dark() : theme::col_btn(),
@@ -262,7 +263,7 @@ void DeviceDetailModal::build_light_body() {
         lv_obj_t* row = theme::make_row(body_, LV_SIZE_CONTENT, LV_FLEX_ALIGN_SPACE_BETWEEN);
 
         lv_obj_t* lbl = lv_label_create(row);
-        lv_label_set_text(lbl, "Luminosité");
+        lv_label_set_text(lbl, i18n::kBrightness);
         lv_obj_set_style_text_font(lbl, &font_inter_18, 0);
         lv_obj_set_style_text_color(lbl, theme::col_text_muted(), 0);
 
@@ -312,7 +313,7 @@ void DeviceDetailModal::build_cover_body() {
     lv_obj_t* row = theme::make_row(body_, LV_SIZE_CONTENT, LV_FLEX_ALIGN_SPACE_BETWEEN);
 
     lv_obj_t* lbl = lv_label_create(row);
-    lv_label_set_text(lbl, "Position");
+    lv_label_set_text(lbl, i18n::kPosition);
     lv_obj_set_style_text_font(lbl, &font_inter_18, 0);
     lv_obj_set_style_text_color(lbl, theme::col_text_muted(), 0);
 
@@ -367,9 +368,9 @@ void DeviceDetailModal::build_cover_body() {
             self->state_.send_cover_command(self->entity_id_, c);
         }, LV_EVENT_CLICKED, this);
     };
-    add_cmd(icons::kArrowUp, "Ouvrir", app::CoverCommand::Open);
-    add_cmd(icons::kStop, "Stop", app::CoverCommand::Stop);
-    add_cmd(icons::kArrowDown, "Fermer", app::CoverCommand::Close);
+    add_cmd(icons::kArrowUp, i18n::kCoverOpen, app::CoverCommand::Open);
+    add_cmd(icons::kStop, i18n::kCoverStop, app::CoverCommand::Stop);
+    add_cmd(icons::kArrowDown, i18n::kCoverClose, app::CoverCommand::Close);
 
     sync();
 }
@@ -430,7 +431,7 @@ void DeviceDetailModal::build_climate_body() {
     }, LV_EVENT_ALL, this);
 
     lv_obj_t* modes_lbl = lv_label_create(body_);
-    lv_label_set_text(modes_lbl, "Mode");
+    lv_label_set_text(modes_lbl, i18n::kMode);
     lv_obj_set_style_text_font(modes_lbl, &font_inter_18, 0);
     lv_obj_set_style_text_color(modes_lbl, theme::col_text_muted(), 0);
 
@@ -465,7 +466,7 @@ void DeviceDetailModal::build_climate_body() {
 
     if (!target->preset_modes.empty()) {
         lv_obj_t* p_lbl = lv_label_create(body_);
-        lv_label_set_text(p_lbl, "Préréglage");
+        lv_label_set_text(p_lbl, i18n::kPreset);
         lv_obj_set_style_text_font(p_lbl, &font_inter_18, 0);
         lv_obj_set_style_text_color(p_lbl, theme::col_text_muted(), 0);
 
@@ -516,7 +517,7 @@ void DeviceDetailModal::build_alarm_pin_body() {
         {"1", "2", "3"},
         {"4", "5", "6"},
         {"7", "8", "9"},
-        {"Effacer", "0", "OK"},
+        {i18n::kPinClear, "0", i18n::kPinOk},
     };
 
     for (int r = 0; r < 4; ++r) {
@@ -539,12 +540,12 @@ void DeviceDetailModal::build_alarm_pin_body() {
             lv_obj_add_event_cb(btn, [](lv_event_t* e) {
                 auto* self = static_cast<DeviceDetailModal*>(lv_event_get_user_data(e));
                 const char* k = static_cast<const char*>(lv_obj_get_user_data(static_cast<lv_obj_t*>(lv_event_get_target(e))));
-                if (std::string(k) == "Effacer") {
+                if (std::string(k) == i18n::kPinClear) {
                     if (!self->pin_code_.empty()) {
                         self->pin_code_.pop_back();
                     }
                     self->update_pin_display();
-                } else if (std::string(k) == "OK") {
+                } else if (std::string(k) == i18n::kPinOk) {
                     if (!self->pin_code_.empty()) {
                         self->state_.send_alarm_command(self->entity_id_, "alarm_disarm", self->pin_code_);
                         self->close();
@@ -583,9 +584,9 @@ void DeviceDetailModal::build_vacuum_body() {
     lv_obj_set_style_pad_column(actions, 10, 0);
     struct VacAct { const char* icon; const char* label; const char* service; };
     const VacAct acts[] = {
-        {icons::kBolt, "Démarrer", "start"},
-        {icons::kStop, "Pause",    "pause"},
-        {icons::kHome, "Base",     "return_to_base"},
+        {icons::kBolt, i18n::kVacStart, "start"},
+        {icons::kStop, i18n::kVacPause, "pause"},
+        {icons::kHome, i18n::kVacDock,  "return_to_base"},
     };
     for (const auto& a : acts) {
         lv_obj_t* b = theme::make_icon_button(actions, a.icon, a.label, 0, 48, theme::col_btn());
@@ -600,7 +601,7 @@ void DeviceDetailModal::build_vacuum_body() {
 
     if (!state_.areas().empty()) {
         lv_obj_t* r_title = lv_label_create(body_);
-        lv_label_set_text(r_title, "Nettoyer des pièces spécifiques");
+        lv_label_set_text(r_title, i18n::kVacRoomsTitle);
         lv_obj_set_style_text_font(r_title, &font_inter_18, 0);
         lv_obj_set_style_text_color(r_title, theme::col_text_muted(), 0);
 
@@ -642,7 +643,7 @@ void DeviceDetailModal::build_vacuum_body() {
         }
 
         lv_obj_t* go_btn = theme::make_icon_button(
-            body_, icons::kCheck, "Lancer le nettoyage des pièces", LV_PCT(100), 48, theme::col_green_dark());
+            body_, icons::kCheck, i18n::kVacCleanRoomsBtn, LV_PCT(100), 48, theme::col_green_dark());
         lv_obj_add_event_cb(go_btn, [](lv_event_t* e) {
             auto* self = static_cast<DeviceDetailModal*>(lv_event_get_user_data(e));
             if (!self->selected_rooms_.empty()) {
@@ -665,8 +666,7 @@ void DeviceDetailModal::sync() {
                 if (toggle_btn_ && toggle_lbl_) {
                     lv_obj_set_style_bg_color(toggle_btn_, l.is_on ? theme::col_amber_dark() : theme::col_btn(), 0);
                     lv_obj_set_style_text_color(toggle_lbl_, l.is_on ? theme::col_amber() : theme::col_text(), 0);
-                    lv_label_set_text(toggle_lbl_, l.is_on ? "Allumée (appuyer pour éteindre)"
-                                                           : "Éteinte (appuyer pour allumer)");
+                    lv_label_set_text(toggle_lbl_, l.is_on ? i18n::kLightModalOn : i18n::kLightModalOff);
                 }
                 if (slider_ && primary_val_lbl_ && !slider_dragging_) {
                     int pct = l.is_on ? l.brightness_pct : 0;
@@ -695,7 +695,7 @@ void DeviceDetailModal::sync() {
             if (cl.entity_id == entity_id_) {
                 if (secondary_val_lbl_) {
                     char buf[32];
-                    std::snprintf(buf, sizeof(buf), "Actuelle : %.1f°C", cl.current_temp);
+                    std::snprintf(buf, sizeof(buf), i18n::kCurrentTempFmt, cl.current_temp);
                     lv_label_set_text(secondary_val_lbl_, buf);
                 }
                 if (slider_ && primary_val_lbl_ && !slider_dragging_) {
@@ -731,17 +731,17 @@ void DeviceDetailModal::sync() {
         for (const auto& v : state_.vacuums()) {
             if (v.entity_id == entity_id_) {
                 if (secondary_val_lbl_) {
-                    const char* st = "Inactif";
-                    if (v.state == "cleaning") st = "Nettoyage en cours";
-                    else if (v.state == "docked") st = "Sur sa base";
-                    else if (v.state == "paused") st = "En pause";
-                    else if (v.state == "returning") st = "Retour à la base";
-                    else if (v.state == "error") st = "Erreur";
+                    const char* st = i18n::kVacIdle;
+                    if (v.state == "cleaning") st = i18n::kVacCleaningFull;
+                    else if (v.state == "docked") st = i18n::kVacDockedFull;
+                    else if (v.state == "paused") st = i18n::kVacPaused;
+                    else if (v.state == "returning") st = i18n::kVacReturningFull;
+                    else if (v.state == "error") st = i18n::kVacError;
                     char buf[64];
                     if (v.battery_level >= 0) {
-                        std::snprintf(buf, sizeof(buf), "État : %s • Batterie %d%%", st, v.battery_level);
+                        std::snprintf(buf, sizeof(buf), i18n::kVacStateBatFmt, st, v.battery_level);
                     } else {
-                        std::snprintf(buf, sizeof(buf), "État : %s", st);
+                        std::snprintf(buf, sizeof(buf), i18n::kVacStateFmt, st);
                     }
                     lv_label_set_text(secondary_val_lbl_, buf);
                 }

@@ -80,7 +80,8 @@ HA_WEATHER_ENTITY=weather.maison
 # Installer xmake via mise (première fois)
 mise install
 
-# Compiler le simulateur
+# Compiler le simulateur (langue au build : fr par défaut, ou --lang=en)
+mise exec -- xmake f --lang=fr -y
 mise exec -- xmake -y
 
 # Lancer le simulateur (1280x800)
