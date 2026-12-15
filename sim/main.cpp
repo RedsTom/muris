@@ -140,7 +140,7 @@ int main(int argc, char* argv[]) {
                 loaded_ticks = now;
             }
             const bool ready = (loaded_ticks != 0 && (now - loaded_ticks) > 3000);
-            if (ready || (now - start_ticks) > 25000) {
+            if (ready || (now - start_ticks) > 90000) {
                 capture_screenshots(display, ha, app_state, dashboard);
                 break;
             }
