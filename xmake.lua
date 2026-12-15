@@ -1,4 +1,7 @@
 add_rules("mode.debug", "mode.release")
+add_rules("plugin.compile_commands.autoupdate", {outputdir = ".", lsp = "clangd"})
+-- Use standard /I instead of MSVC /external:I so clangd (Zed / VS Code) resolves xmake package headers.
+set_policy("package.include_external_headers", false)
 
 set_project("controlscreen")
 set_languages("c11", "cxx17")

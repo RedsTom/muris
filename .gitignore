@@ -15,6 +15,7 @@ cmake-build-*/
 .env.*
 !.env.example
 controlscreen_settings.json
+controlscreen_devices_cache.json
 
 # Home Assistant runtime files (keep configuration.yaml)
 docker/ha-config/.storage/
@@ -44,3 +45,4 @@ Thumbs.db
 .DS_Store
 .vscode/
 .zed/
+compile_commands.json
