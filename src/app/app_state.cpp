@@ -7,6 +7,8 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <sstream>
 
 namespace app {
 namespace {
@@ -642,18 +644,6 @@ void AppState::set_entity_hidden(const std::string& entity_id, bool hidden) {
     values_dirty_ = true;
 }
 
-bool AppState::is_favorite(const std::string& entity_id) const {
-    return settings_.favorites.count(entity_id) > 0;
-}
-
-void AppState::toggle_favorite(const std::string& entity_id) {
-    if (settings_.favorites.count(entity_id) > 0) settings_.favorites.erase(entity_id);
-    else                                         settings_.favorites.insert(entity_id);
-    persist_settings();
-    structure_dirty_ = true;
-    values_dirty_ = true;
-}
-
 std::string AppState::custom_name(const std::string& entity_id) const {
     auto it = settings_.custom_names.find(entity_id);
     return (it != settings_.custom_names.end()) ? it->second : std::string{};
@@ -772,6 +762,46 @@ void AppState::remove_wifi_profile(const std::string& ssid) {
 
 void AppState::forget_active_wifi_profile() {
     if (!settings_.wifi_ssid.empty()) remove_wifi_profile(settings_.wifi_ssid);
+}
+
+std::string AppState::export_settings_json() const {
+    return serialize_settings_json(settings_);
+}
+
+AppState::BackupResult AppState::export_settings_backup() const {
+    const std::string json = export_settings_json();
+    if (json.empty()) return BackupResult::IoError;
+    std::FILE* f = std::fopen(settings_backup_path_.c_str(), "wb");
+    if (!f) return BackupResult::IoError;
+    const std::size_t written = std::fwrite(json.data(), 1, json.size(), f);
+    const int rc = std::fclose(f);
+    if (written != json.size() || rc != 0) return BackupResult::IoError;
+    return BackupResult::Ok;
+}
+
+AppState::BackupResult AppState::import_settings_backup() {
+    std::ifstream in(settings_backup_path_, std::ios::binary);
+    if (!in.is_open()) return BackupResult::IoError;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    if (!in.good() && !in.eof()) return BackupResult::IoError;
+
+    PersistedSettings loaded;
+    if (!deserialize_settings_json_strict(ss.str(), loaded)) {
+        return BackupResult::InvalidFormat;
+    }
+
+    settings_ = std::move(loaded);
+    if (!ha_config_locked_) set_weather_entity_id(settings_.ha_weather_entity);
+    persist_settings();
+    structure_dirty_ = true;
+    devices_list_dirty_ = true;
+    weather_dirty_ = true;
+    energy_dirty_ = true;
+    calendar_dirty_ = true;
+    history_dirty_ = true;
+    values_dirty_ = true;
+    return BackupResult::Ok;
 }
 
 void AppState::set_indoor_temp_entity(const std::string& entity_id) {

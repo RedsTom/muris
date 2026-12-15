@@ -51,6 +51,7 @@ inline constexpr const char* kSun         = "\xEF\x87\xA7"; /* 0xf1e7 sun */
 inline constexpr const char* kThermometer = "\xEF\x87\xAE"; /* 0xf1ee thermometer */
 inline constexpr const char* kUnlock      = "\xEF\x88\x81"; /* 0xf201 unlock */
 inline constexpr const char* kWifi        = "\xEF\x88\x92"; /* 0xf212 wifi */
+inline constexpr const char* kX           = "\xEF\x88\x95"; /* 0xf215 x */
 inline constexpr const char* kBolt        = "\xEF\x88\x9A"; /* 0xf21a zap */
 
 } // namespace ui::icons

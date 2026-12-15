@@ -80,9 +80,6 @@ public:
     [[nodiscard]] bool is_entity_hidden(const std::string& entity_id) const;
     void set_entity_hidden(const std::string& entity_id, bool hidden);
 
-    [[nodiscard]] bool is_favorite(const std::string& entity_id) const;
-    void toggle_favorite(const std::string& entity_id);
-
     [[nodiscard]] std::string custom_name(const std::string& entity_id) const;
     void set_custom_name(const std::string& entity_id, const std::string& name);
 
@@ -122,6 +119,18 @@ public:
 
     [[nodiscard]] const std::string& indoor_temp_entity() const { return settings_.indoor_temp_entity; }
     void set_indoor_temp_entity(const std::string& entity_id);
+
+    /* Settings export / import (JSON backup file) */
+    enum class BackupResult {
+        Ok = 0,
+        IoError,
+        InvalidFormat
+    };
+    void set_settings_backup_path(const std::string& path) { settings_backup_path_ = path; }
+    [[nodiscard]] const std::string& settings_backup_path() const { return settings_backup_path_; }
+    [[nodiscard]] std::string export_settings_json() const;
+    [[nodiscard]] BackupResult export_settings_backup() const;
+    [[nodiscard]] BackupResult import_settings_backup();
 
     /* Read-only queries & lookups */
     [[nodiscard]] int active_light_count() const;
@@ -249,6 +258,7 @@ private:
     IDeviceCacheStore* cache_store_ = nullptr;
     bool cache_saved_this_session_ = false;
     PersistedSettings settings_;
+    std::string settings_backup_path_ = "controlscreen_settings_backup.json";
     bool ha_config_locked_ = false;
 
     bool initial_states_requested_ = false;

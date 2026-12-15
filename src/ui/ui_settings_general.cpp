@@ -201,10 +201,8 @@ void SettingsGeneralTab::open_ha_config_modal() {
         lv_obj_set_flex_flow(dlg, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(dlg, 10, 0);
 
-        lv_obj_t* title = lv_label_create(dlg);
-        lv_label_set_text(title, i18n::kHaConfigCard);
-        lv_obj_set_style_text_font(title, &font_inter_24, 0);
-        lv_obj_set_style_text_color(title, theme::col_text(), 0);
+        lv_obj_t* title = theme::make_card_header(dlg, icons::kGlobe, i18n::kHaConfigCard, theme::col_primary());
+        lv_obj_set_width(title, LV_SIZE_CONTENT);
 
         auto make_ta = [&](const char* placeholder, bool password) {
             lv_obj_t* ta = lv_textarea_create(dlg);

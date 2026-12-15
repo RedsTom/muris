@@ -4,6 +4,7 @@
 #include "../platform/backlight.h"
 #include "../platform/wifi_manager.h"
 #include "ui_lockscreen.hpp"
+#include "ui_settings_advanced.hpp"
 #include "ui_settings_devices.hpp"
 #include "ui_settings_display.hpp"
 #include "ui_settings_general.hpp"
@@ -20,10 +21,11 @@ namespace ui {
 /** @brief Navigation tabs in the Settings page. */
 enum class SettingsTab : std::size_t {
     Status = 0,
-    Display,
     Devices,
-    Security,
     Wifi,
+    Display,
+    Security,
+    Advanced,
     Count
 };
 
@@ -69,6 +71,7 @@ private:
     std::unique_ptr<SettingsDevicesTab> devices_tab_;
     std::unique_ptr<SettingsSecurityTab> security_tab_;
     std::unique_ptr<SettingsWifiTab> wifi_tab_;
+    std::unique_ptr<SettingsAdvancedTab> advanced_tab_;
 };
 
 } // namespace ui

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../app/app_state.hpp"
+#include "ui_deferred.hpp"
 #include "ui_modal_body.hpp"
 
 #include <lvgl.h>
@@ -61,21 +62,18 @@ public:
 
 private:
     void begin_open(const char* icon, lv_color_t icon_color,
-                    const std::string& title, const std::string& subtitle,
-                    const std::string& fav_entity_id = {});
-    void update_fav_button();
+                    const std::string& title, const std::string& subtitle);
 
     app::AppState& state_;
     std::unique_ptr<IDeviceModalBody> active_body_;
-    std::string fav_entity_id_;
 
     lv_obj_t* overlay_ = nullptr;
     lv_obj_t* dialog_ = nullptr;
     lv_obj_t* icon_lbl_ = nullptr;
     lv_obj_t* title_lbl_ = nullptr;
     lv_obj_t* subtitle_lbl_ = nullptr;
-    lv_obj_t* fav_btn_ = nullptr;
     lv_obj_t* body_ = nullptr;
+    Deferred close_deferred_;
 };
 
 } // namespace ui

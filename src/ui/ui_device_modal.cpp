@@ -30,6 +30,8 @@ DeviceDetailModal::DeviceDetailModal(lv_obj_t* parent, app::AppState& state) : s
 
     lv_obj_t* header = theme::make_row(dialog_, LV_SIZE_CONTENT, LV_FLEX_ALIGN_SPACE_BETWEEN);
     lv_obj_set_style_pad_column(header, 12, 0);
+    // Top-align the header so the close button's top matches the title's top.
+    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
     lv_obj_t* title_wrap = theme::make_row(header, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_column(title_wrap, 12, 0);
@@ -52,21 +54,7 @@ DeviceDetailModal::DeviceDetailModal(lv_obj_t* parent, app::AppState& state) : s
     lv_obj_set_style_text_font(subtitle_lbl_, &font_inter_18, 0);
     lv_obj_set_style_text_color(subtitle_lbl_, theme::col_text_muted(), 0);
 
-    fav_btn_ = theme::make_button(header, i18n::kFilterFavorites, LV_SIZE_CONTENT, 42, theme::col_btn(), &font_inter_18);
-    lv_obj_set_style_pad_hor(fav_btn_, 14, 0);
-    lv_obj_add_flag(fav_btn_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_event_cb(fav_btn_, [](lv_event_t* e) {
-        auto* self = static_cast<DeviceDetailModal*>(lv_event_get_user_data(e));
-        if (!self->fav_entity_id_.empty()) {
-            self->state_.toggle_favorite(self->fav_entity_id_);
-            self->update_fav_button();
-        }
-    }, LV_EVENT_CLICKED, this);
-
-    lv_obj_t* close_btn = theme::make_button(header, i18n::kClose, 104, 42, theme::col_btn(), &font_inter_18);
-    if (auto* lbl = lv_obj_get_child(close_btn, 0)) {
-        lv_obj_set_style_text_color(lbl, theme::col_text_muted(), 0);
-    }
+    lv_obj_t* close_btn = theme::make_close_button(header);
     lv_obj_add_event_cb(close_btn, [](lv_event_t* e) {
         static_cast<DeviceDetailModal*>(lv_event_get_user_data(e))->close();
     }, LV_EVENT_CLICKED, this);
@@ -87,43 +75,28 @@ bool DeviceDetailModal::is_open() const {
 }
 
 void DeviceDetailModal::close() {
-    if (body_) lv_obj_clean(body_);
-    active_body_.reset();
-    fav_entity_id_.clear();
-    if (overlay_) lv_obj_add_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
-}
-
-void DeviceDetailModal::update_fav_button() {
-    if (!fav_btn_) return;
-    if (fav_entity_id_.empty()) {
-        lv_obj_add_flag(fav_btn_, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
-    lv_obj_remove_flag(fav_btn_, LV_OBJ_FLAG_HIDDEN);
-    const bool fav = state_.is_favorite(fav_entity_id_);
-    lv_obj_set_style_bg_color(fav_btn_, fav ? theme::col_amber_dark() : theme::col_btn(), 0);
-    lv_obj_set_style_border_color(fav_btn_, fav ? theme::col_amber() : theme::col_border(), 0);
-    if (auto* lbl = lv_obj_get_child(fav_btn_, 0)) {
-        lv_obj_set_style_text_color(lbl, fav ? theme::col_amber() : theme::col_text_muted(), 0);
-    }
+    if (!overlay_ || lv_obj_has_flag(overlay_, LV_OBJ_FLAG_HIDDEN)) return;
+    lv_obj_add_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
+    close_deferred_.schedule([this] {
+        if (body_) lv_obj_clean(body_);
+        active_body_.reset();
+    });
 }
 
 void DeviceDetailModal::begin_open(
     const char* icon,
     lv_color_t icon_color,
     const std::string& title,
-    const std::string& subtitle,
-    const std::string& fav_entity_id
+    const std::string& subtitle
 ) {
+    close_deferred_.cancel();
     lv_obj_clean(body_);
     active_body_.reset();
-    fav_entity_id_ = fav_entity_id;
 
     lv_label_set_text(icon_lbl_, icon);
     lv_obj_set_style_text_color(icon_lbl_, icon_color, 0);
     lv_label_set_text(title_lbl_, title.c_str());
     lv_label_set_text(subtitle_lbl_, subtitle.c_str());
-    update_fav_button();
 
     lv_obj_remove_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(overlay_);
@@ -133,7 +106,7 @@ void DeviceDetailModal::open_light(const std::string& entity_id) {
     const auto* l = state_.find_light(entity_id);
     if (!l) return;
     const char* ico = (l->domain == "light") ? icons::kSun : icons::kBolt;
-    begin_open(ico, l->is_on ? theme::col_amber() : theme::col_text_muted(), l->name, state_.area_name(l->area_id), entity_id);
+    begin_open(ico, l->is_on ? theme::col_amber() : theme::col_text_muted(), l->name, state_.area_name(l->area_id));
     active_body_ = make_light_modal_body(body_, state_, entity_id);
     sync();
 }
@@ -141,7 +114,7 @@ void DeviceDetailModal::open_light(const std::string& entity_id) {
 void DeviceDetailModal::open_cover(const std::string& entity_id) {
     const auto* c = state_.find_cover(entity_id);
     if (!c) return;
-    begin_open(icons::kSliders, theme::col_primary(), c->name, state_.area_name(c->area_id), entity_id);
+    begin_open(icons::kSliders, theme::col_primary(), c->name, state_.area_name(c->area_id));
     active_body_ = make_cover_modal_body(body_, state_, entity_id);
     sync();
 }
@@ -149,7 +122,7 @@ void DeviceDetailModal::open_cover(const std::string& entity_id) {
 void DeviceDetailModal::open_climate(const std::string& entity_id) {
     const auto* cl = state_.find_climate(entity_id);
     if (!cl) return;
-    begin_open(icons::kThermometer, theme::col_amber(), cl->name, state_.area_name(cl->area_id), entity_id);
+    begin_open(icons::kThermometer, theme::col_amber(), cl->name, state_.area_name(cl->area_id));
     active_body_ = make_climate_modal_body(body_, state_, entity_id);
     sync();
 }
@@ -175,7 +148,7 @@ void DeviceDetailModal::open_pin_prompt(
 void DeviceDetailModal::open_vacuum(const std::string& entity_id) {
     const auto* v = state_.find_vacuum(entity_id);
     if (!v) return;
-    begin_open(icons::kBolt, theme::col_primary(), v->name, state_.area_name(v->area_id), entity_id);
+    begin_open(icons::kBolt, theme::col_primary(), v->name, state_.area_name(v->area_id));
     active_body_ = make_vacuum_modal_body(body_, state_, entity_id, [this]() { close(); });
     sync();
 }

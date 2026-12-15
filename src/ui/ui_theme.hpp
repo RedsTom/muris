@@ -244,6 +244,26 @@ inline lv_obj_t* make_button(
     return btn;
 }
 
+/** @brief Create a square icon-only close (X) button for dialogs. */
+inline lv_obj_t* make_close_button(lv_obj_t* parent, lv_coord_t size = 42, lv_color_t bg_color = col_btn()) {
+    lv_obj_t* btn = lv_button_create(parent);
+    style_button_no_press_morph(btn);
+    lv_obj_set_size(btn, size, size);
+    lv_obj_set_style_bg_color(btn, bg_color, 0);
+    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(btn, kButtonRadius, 0);
+    lv_obj_set_style_shadow_width(btn, 0, 0);
+    lv_obj_set_style_border_width(btn, 1, 0);
+    lv_obj_set_style_border_color(btn, col_border(), 0);
+
+    lv_obj_t* ico = lv_label_create(btn);
+    lv_label_set_text(ico, icons::kX);
+    lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+    lv_obj_set_style_text_color(ico, col_text_muted(), 0);
+    lv_obj_center(ico);
+    return btn;
+}
+
 /** @brief Create a compact button with a Feather icon + Inter label. */
 inline lv_obj_t* make_icon_button(
     lv_obj_t* parent,

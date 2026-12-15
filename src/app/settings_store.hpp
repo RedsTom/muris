@@ -29,7 +29,6 @@ struct PersistedSettings {
     std::string wifi_password;
     std::vector<WifiProfile> wifi_profiles;
     std::string indoor_temp_entity;
-    std::unordered_set<std::string> favorites;
     std::unordered_set<std::string> hidden_entities;
     std::unordered_map<std::string, std::string> custom_names;
 };
@@ -51,6 +50,12 @@ public:
 
 /** @brief Parse PersistedSettings from a JSON string (clamping numeric fields). */
 [[nodiscard]] PersistedSettings deserialize_settings_json(const std::string& json_text);
+
+/**
+ * @brief Parse a settings backup strictly.
+ * @return false if the text is not valid JSON, is not an object, or contains no known settings key.
+ */
+[[nodiscard]] bool deserialize_settings_json_strict(const std::string& json_text, PersistedSettings& out);
 
 /** @brief Serialize PersistedSettings to a JSON string (returns empty string on failure). */
 [[nodiscard]] std::string serialize_settings_json(const PersistedSettings& settings);

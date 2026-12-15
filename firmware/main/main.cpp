@@ -123,6 +123,7 @@ extern "C" void app_main(void) {
     // Wire AppState (with SPIFFS device cache) and Home Assistant callbacks
     ctx->app_state = std::make_unique<app::AppState>(
         ctx->ha_client, &ctx->settings_store, &ctx->cache_store);
+    ctx->app_state->set_settings_backup_path("/cache/settings_backup.json");
 
     ctx->ha_client.set_callbacks(
         [ctx](const ha::HaEntityUpdate& u) { ctx->app_state->on_ha_entity(u); },

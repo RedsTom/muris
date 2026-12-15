@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../app/app_state.hpp"
+#include "ui_deferred.hpp"
 #include "ui_device_modal.hpp"
 #include "ui_drawer_layout.hpp"
 #include "ui_widgets.hpp"
@@ -14,7 +15,6 @@ namespace ui {
 /** @brief Device type filter in the Control Panel. */
 enum class DeviceTypeFilter {
     All = 0,
-    Favorites,
     Lights,
     Covers,
     Locks,
@@ -54,6 +54,7 @@ private:
     void rebuild_room_menu();
     void rebuild_type_pills();
     void rebuild_grid();
+    void defer_refresh(bool rooms, bool pills, bool grid);
 
     app::AppState& state_;
     DeviceDetailModal* modal_ = nullptr;
@@ -71,6 +72,10 @@ private:
     std::vector<AlarmCardView> alarm_views_;
     std::vector<VacuumCardView> vacuum_views_;
     lv_obj_t* lbl_loading_status_ = nullptr;
+    Deferred refresh_deferred_;
+    bool pending_rooms_ = false;
+    bool pending_pills_ = false;
+    bool pending_grid_ = false;
 };
 
 } // namespace ui

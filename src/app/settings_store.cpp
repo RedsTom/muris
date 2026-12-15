@@ -50,15 +50,6 @@ PersistedSettings deserialize_settings_json(const std::string& json_text) {
         }
     } // keep legacy single credential in wifi_ssid/wifi_password for backward compat
 
-    if (cJSON* favs = cJSON_GetObjectItemCaseSensitive(root.get(), "favorites"); cJSON_IsArray(favs)) {
-        cJSON* item = nullptr;
-        cJSON_ArrayForEach(item, favs) {
-            if (cJSON_IsString(item) && item->valuestring) {
-                out.favorites.insert(item->valuestring);
-            }
-        }
-    }
-
     if (cJSON* hidden = cJSON_GetObjectItemCaseSensitive(root.get(), "hidden_entities"); cJSON_IsArray(hidden)) {
         cJSON* item = nullptr;
         cJSON_ArrayForEach(item, hidden) {
@@ -76,6 +67,29 @@ PersistedSettings deserialize_settings_json(const std::string& json_text) {
         }
     }
     return out;
+}
+
+bool deserialize_settings_json_strict(const std::string& json_text, PersistedSettings& out) {
+    if (json_text.empty()) return false;
+    util::JsonPtr root(cJSON_Parse(json_text.c_str()));
+    if (!root || !cJSON_IsObject(root.get())) return false;
+
+    static constexpr const char* kKnownKeys[] = {
+        "ambiance_mode", "brightness", "night_mode_enabled", "night_brightness",
+        "sleep_timeout_sec", "settings_pin", "ha_url", "ha_token", "ha_weather_entity",
+        "wifi_ssid", "wifi_password", "wifi_profiles", "indoor_temp_entity",
+        "hidden_entities", "custom_names",
+    };
+    bool has_known_key = false;
+    for (const char* key : kKnownKeys) {
+        if (cJSON_GetObjectItemCaseSensitive(root.get(), key)) {
+            has_known_key = true;
+            break;
+        }
+    }
+    if (!has_known_key) return false;
+    out = deserialize_settings_json(json_text);
+    return true;
 }
 
 std::string serialize_settings_json(const PersistedSettings& settings) {
@@ -101,12 +115,6 @@ std::string serialize_settings_json(const PersistedSettings& settings) {
         cJSON_AddItemToArray(wps, o);
     }
     cJSON_AddItemToObject(root.get(), "wifi_profiles", wps);
-
-    cJSON* favs = cJSON_CreateArray();
-    for (const auto& eid : settings.favorites) {
-        cJSON_AddItemToArray(favs, cJSON_CreateString(eid.c_str()));
-    }
-    cJSON_AddItemToObject(root.get(), "favorites", favs);
 
     cJSON* hidden = cJSON_CreateArray();
     for (const auto& eid : settings.hidden_entities) {

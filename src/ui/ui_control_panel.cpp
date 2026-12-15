@@ -44,17 +44,6 @@ void ControlPanelView::rebuild_type_pills() {
                    (active_area_id_ == kAllAreasId || e.area_id == active_area_id_);
         });
     };
-    const auto has_fav_in = [&](const auto& vec) {
-        return std::any_of(vec.begin(), vec.end(), [&](const auto& e) {
-            return !state_.is_entity_hidden(e.entity_id) &&
-                   state_.is_favorite(e.entity_id) &&
-                   (active_area_id_ == kAllAreasId || e.area_id == active_area_id_);
-        });
-    };
-
-    const bool has_favs    = has_fav_in(state_.lights()) || has_fav_in(state_.covers()) ||
-                             has_fav_in(state_.locks())  || has_fav_in(state_.alarms()) ||
-                             has_fav_in(state_.vacuums());
     const bool has_lights  = has_any_in(state_.lights());
     const bool has_covers  = has_any_in(state_.covers());
     const bool has_locks   = has_any_in(state_.locks());
@@ -62,8 +51,7 @@ void ControlPanelView::rebuild_type_pills() {
     const bool has_alarms  = has_any_in(state_.alarms());
     const bool has_vacuums = has_any_in(state_.vacuums());
 
-    if ((active_type_ == DeviceTypeFilter::Favorites && !has_favs) ||
-        (active_type_ == DeviceTypeFilter::Lights && !has_lights) ||
+    if ((active_type_ == DeviceTypeFilter::Lights && !has_lights) ||
         (active_type_ == DeviceTypeFilter::Covers && !has_covers) ||
         (active_type_ == DeviceTypeFilter::Locks && !has_locks) ||
         (active_type_ == DeviceTypeFilter::Sensors && !has_sensors) ||
@@ -75,7 +63,6 @@ void ControlPanelView::rebuild_type_pills() {
     struct TypeDef { DeviceTypeFilter filter; const char* icon; const char* label; bool visible; };
     const TypeDef defs[] = {
         {DeviceTypeFilter::All,       icons::kMenu,    i18n::kFilterAll,       true},
-        {DeviceTypeFilter::Favorites, icons::kCheck,   i18n::kFilterFavorites, has_favs},
         {DeviceTypeFilter::Lights,    icons::kSun,     i18n::kFilterLights,    has_lights},
         {DeviceTypeFilter::Covers,    icons::kArrowUp, i18n::kFilterCovers,    has_covers},
         {DeviceTypeFilter::Locks,     icons::kLock,    i18n::kFilterLocks,     has_locks},
@@ -117,14 +104,12 @@ void ControlPanelView::rebuild_grid() {
     alarm_views_.clear();
     vacuum_views_.clear();
 
-    const bool fav_only = (active_type_ == DeviceTypeFilter::Favorites);
     const auto matches = [&](const std::string& entity_id, const std::string& area_id) {
         if (state_.is_entity_hidden(entity_id)) return false;
-        if (fav_only && !state_.is_favorite(entity_id)) return false;
         return active_area_id_ == kAllAreasId || area_id == active_area_id_;
     };
     const auto matches_type = [&](DeviceTypeFilter t) {
-        return active_type_ == DeviceTypeFilter::All || fav_only || active_type_ == t;
+        return active_type_ == DeviceTypeFilter::All || active_type_ == t;
     };
 
     auto append_group = [&](DeviceTypeFilter t, const char* title, const auto& vec, auto&& builder) {
@@ -132,7 +117,7 @@ void ControlPanelView::rebuild_grid() {
         const bool has_any = std::any_of(vec.begin(), vec.end(),
             [&](const auto& e) { return matches(e.entity_id, e.area_id); });
         if (!has_any) return;
-        if (active_type_ == DeviceTypeFilter::All || fav_only) add_grid_section_header(layout_.grid, title);
+        if (active_type_ == DeviceTypeFilter::All) add_grid_section_header(layout_.grid, title);
         for (const auto& entity : vec) {
             if (matches(entity.entity_id, entity.area_id)) builder(entity);
         }
@@ -202,17 +187,26 @@ void ControlPanelView::sync_values() {
     for (const auto& v : vacuum_views_) if (const auto* e = state_.find_vacuum(v.entity_id))        v.sync(*e);
 }
 
+void ControlPanelView::defer_refresh(bool rooms, bool pills, bool grid) {
+    pending_rooms_ = pending_rooms_ || rooms;
+    pending_pills_ = pending_pills_ || pills;
+    pending_grid_ = pending_grid_ || grid;
+    refresh_deferred_.schedule([this] {
+        if (pending_rooms_) { pending_rooms_ = false; rebuild_room_menu(); }
+        if (pending_pills_) { pending_pills_ = false; rebuild_type_pills(); }
+        if (pending_grid_)  { pending_grid_ = false;  rebuild_grid(); }
+        sync_values();
+    });
+}
+
 void ControlPanelView::select_room(const std::string& area_id) {
     active_area_id_ = area_id;
-    rebuild_type_pills();
-    rebuild_grid();
-    sync_values();
+    defer_refresh(true, true, true);
 }
 
 void ControlPanelView::select_type(DeviceTypeFilter filter) {
     active_type_ = filter;
-    rebuild_grid();
-    sync_values();
+    defer_refresh(false, false, true);
 }
 
 } // namespace ui

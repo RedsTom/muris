@@ -43,16 +43,18 @@ SettingsView::SettingsView(
     lv_obj_remove_flag(content_, LV_OBJ_FLAG_SCROLLABLE);
 
     status_tab_   = std::make_unique<SettingsGeneralTab>(content_, state);
-    display_tab_  = std::make_unique<SettingsDisplayTab>(content_, state, backlight, lockscreen, on_sync_ui);
-    devices_tab_  = std::make_unique<SettingsDevicesTab>(content_, state, std::move(on_sync_ui));
-    security_tab_ = std::make_unique<SettingsSecurityTab>(content_, state, modal);
+    devices_tab_  = std::make_unique<SettingsDevicesTab>(content_, state, on_sync_ui);
     wifi_tab_     = std::make_unique<SettingsWifiTab>(content_, state, wifi_mgr);
+    display_tab_  = std::make_unique<SettingsDisplayTab>(content_, state, backlight, lockscreen, on_sync_ui);
+    security_tab_ = std::make_unique<SettingsSecurityTab>(content_, state, modal);
+    advanced_tab_ = std::make_unique<SettingsAdvancedTab>(content_, state);
 
     pages_[static_cast<std::size_t>(SettingsTab::Status)]   = status_tab_->root();
-    pages_[static_cast<std::size_t>(SettingsTab::Display)]  = display_tab_->root();
     pages_[static_cast<std::size_t>(SettingsTab::Devices)]  = devices_tab_->root();
-    pages_[static_cast<std::size_t>(SettingsTab::Security)] = security_tab_->root();
     pages_[static_cast<std::size_t>(SettingsTab::Wifi)]     = wifi_tab_->root();
+    pages_[static_cast<std::size_t>(SettingsTab::Display)]  = display_tab_->root();
+    pages_[static_cast<std::size_t>(SettingsTab::Security)] = security_tab_->root();
+    pages_[static_cast<std::size_t>(SettingsTab::Advanced)] = advanced_tab_->root();
 
     select_tab(SettingsTab::Status);
     rebuild_devices_list();
@@ -73,10 +75,10 @@ void SettingsView::build_drawer() {
     lv_obj_remove_flag(drawer_, LV_OBJ_FLAG_SCROLLABLE);
 
     static constexpr const char* kIcons[] = {
-        icons::kHome, icons::kSun, icons::kMenu, icons::kLock, icons::kWifi
+        icons::kHome, icons::kMenu, icons::kWifi, icons::kSun, icons::kLock, icons::kSliders
     };
     static constexpr const char* kLabels[] = {
-        i18n::kTabGeneral, i18n::kTabDisplay, i18n::kTabDevices, i18n::kTabSecurity, i18n::kTabWifi
+        i18n::kTabGeneral, i18n::kTabDevices, i18n::kTabWifi, i18n::kTabDisplay, i18n::kTabSecurity, i18n::kTabAdvanced
     };
 
     for (std::size_t i = 0; i < static_cast<std::size_t>(SettingsTab::Count); ++i) {
