@@ -7,10 +7,10 @@ Reference guide for agents working on **Muris**, a touch-screen wall dashboard f
 Strict separation between portable logic and hardware/OS implementations:
 
 - `src/platform/`: Abstract interfaces only (`ha_client.h`, `wifi_manager.h`, `backlight.h`). No Windows or ESP-IDF dependencies.
-- `src/app/`: Portable C++17 business logic (`domain_types.hpp`, `app_state.hpp/.cpp`, `settings_store.hpp/.cpp`, `i18n.hpp`). Dynamic Home Assistant discovery (entities, areas, weather, energy), JSON/NVS persistence, compile-time localization (`MURIS_LANG_FR` / `MURIS_LANG_EN`).
-- `src/ui/`: LVGL 9 interface (`ui_dashboard.*`, `ui_lockscreen.*`, `ui_widgets.*`, `ui_device_modal.*`, `ui_weather.*`, `ui_energy.*`, `ui_settings.*`, `ui_theme.hpp`).
+- `src/app/`: Portable C++17 business logic (`domain_types.hpp`, `app_state.*`, `ha_ws_protocol.*`, `ha_entity_parser.*`, `energy_manager.*`, `weather_manager.*`, `settings_store.*`, `json_helpers.hpp`, `i18n.hpp` + `i18n/{fr,en}.hpp`). Dynamic Home Assistant discovery (entities, areas, weather, energy), JSON/NVS persistence interface (`ISettingsStore`), compile-time localization (`MURIS_LANG_FR` / `MURIS_LANG_EN`).
+- `src/ui/`: Modular LVGL 9 interface (`ui_dashboard.*`, `ui_control_panel.*`, `ui_temperatures.*`, `ui_drawer_layout.*`, `ui_lockscreen.*`, `ui_widgets.*`, `ui_device_modal.*`, `ui_modal_*.cpp`, `ui_weather.*`, `ui_energy.*`, `ui_settings*.*`, `ui_keyboard.*`, `ui_theme.hpp`).
 - `src/ui/assets/`: Generated fonts (`Outfit` 400/800, `Feather Icons` 22/44) and weather / mountain images.
-- `sim/`: Windows target (SDL2, `WinHaClient` via IXWebSocket + mbedTLS `ws://`/`wss://`, `WinWifiManager`, `WinBacklight`).
+- `sim/`: Windows target (SDL2, `WinHaClient` via IXWebSocket + mbedTLS `ws://`/`wss://`, `WinWifiManager`, `WinBacklight`, `env_config.*`).
 - `firmware/`: ESP-IDF (`esp32p4`) skeleton with `idf_component.yml` and `EspHaClient`, `EspWifiManager`, `EspBacklight` stubs.
 - `docker/`: Local Home Assistant test environment with virtual entities (`docker-compose.yml` + `ha-config/configuration.yaml`).
 
@@ -39,7 +39,7 @@ mise exec -- xmake run controlscreen_sim --screenshots
 
 - **C++17 / SOLID / DRY**: keep files short and modular; never hardcode entity IDs or room names.
 - **ESP-IDF sync**: any new `.cpp` added under `src/app/` or `src/ui/` must also be listed in `firmware/main/CMakeLists.txt` (`SRCS` and `set_source_files_properties`).
-- **Compile-time i18n**: all UI strings live in `src/app/i18n.hpp` (`MURIS_LANG_FR` / `MURIS_LANG_EN`). Never introduce runtime translation maps.
+- **Compile-time i18n**: all UI strings live in `src/app/i18n/fr.hpp` and `src/app/i18n/en.hpp` (selected via `src/app/i18n.hpp`, `MURIS_LANG_FR` / `MURIS_LANG_EN`). Never introduce runtime translation maps.
 - **UTF-8 & fonts**:
   - MSVC compiles with `/utf-8`.
   - `Outfit` fonts embed a trimmed glyph subset (ASCII + French accents + `°` + `•`). Avoid missing glyphs such as `³` or `€` (use `m3` and `EUR`).

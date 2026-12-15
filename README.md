@@ -44,8 +44,8 @@
 ```text
 ├── src/
 │   ├── platform/       # Abstract interfaces (IHaClient, IWifiManager, IBacklight)
-│   ├── app/            # AppState, domain types, SettingsStore (JSON/NVS), i18n.hpp
-│   └── ui/             # LVGL 9 views (Dashboard, LockScreen, Weather, Energy, Settings, Modals)
+│   ├── app/            # Portable logic: AppState, HaWsProtocol, parsers, Energy/Weather managers, SettingsStore, i18n/
+│   └── ui/             # Modular LVGL 9 views (Dashboard, ControlPanel, Temperatures, LockScreen, Weather, Energy, Settings, Modals)
 ├── sim/                # Windows simulator (SDL2 + IXWebSocket/mbedTLS + .env)
 ├── firmware/           # ESP-IDF v6.1+ skeleton (ESP32-P4 + JD9365 + GSL3680 + ESP-Hosted)
 └── docker/             # Local Home Assistant test environment
@@ -90,6 +90,13 @@ mise exec -- xmake run controlscreen_sim
 
 # Smoke test
 mise exec -- xmake run controlscreen_sim --smoke-test
+
+# Shortcut tasks defined in mise.toml
+mise run build
+mise run run
+mise run smoke-test
+mise run ha-up      # start local Docker Home Assistant
+mise run ha-down    # stop local Docker Home Assistant
 ```
 
 ---
@@ -114,10 +121,13 @@ Open `http://localhost:8123`, create a long-lived access token in your Home Assi
 - **Touch**: Capacitive `guition/esp_lcd_touch_gsl3680` over I2C
 - **Connectivity**: `espressif/esp_hosted`
 
+> **Note:** `firmware/` currently contains the ESP-IDF skeleton and portable `HaWsProtocol` integration; MIPI-DSI (`JD9365`), touch (`GSL3680`), Wi-Fi (`esp_hosted`), and LEDC backlight drivers remain hardware stubs pending on-device bring-up.
+
 ```bash
 cd firmware
 idf.py set-target esp32p4
-idf.py build
+idf.py build                # French (default)
+# or: idf.py -DMURIS_LANG=en build
 ```
 
 ---
