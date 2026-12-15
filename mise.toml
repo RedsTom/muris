@@ -15,6 +15,21 @@ description = "Build and run a quick smoke test of the simulator"
 depends = ["build"]
 run = "xmake run controlscreen_sim --smoke-test"
 
+[tasks.fw-build]
+description = "Build the ESP32-P4 firmware (IDF_PATH from .env)"
+run = "bash scripts/idf.sh build"
+run_windows = "pwsh -NoProfile -File scripts/idf.ps1 build"
+
+[tasks.flash]
+description = "Build, flash and open the serial monitor (IDF_PATH / IDF_PORT from .env)"
+run = "bash scripts/idf.sh flash monitor"
+run_windows = "pwsh -NoProfile -File scripts/idf.ps1 flash monitor"
+
+[tasks.flash-only]
+description = "Build and flash without the serial monitor (IDF_PATH / IDF_PORT from .env)"
+run = "bash scripts/idf.sh flash"
+run_windows = "pwsh -NoProfile -File scripts/idf.ps1 flash"
+
 [tasks.ha-up]
 description = "Start local Home Assistant Docker container"
 dir = "docker"
