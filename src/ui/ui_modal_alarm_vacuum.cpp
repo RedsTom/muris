@@ -81,7 +81,9 @@ public:
 
 private:
     void on_key(const char* key) {
-        if (err_lbl_) lv_obj_add_flag(err_lbl_, LV_OBJ_FLAG_HIDDEN);
+        if (err_lbl_ && !lv_obj_has_flag(err_lbl_, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(err_lbl_, LV_OBJ_FLAG_HIDDEN);
+        }
         if (std::strcmp(key, i18n::kPinClear) == 0) {
             if (!pin_code_.empty()) pin_code_.pop_back();
             update_pin_display();
@@ -104,23 +106,30 @@ private:
 
     void update_pin_display() {
         if (!pin_lbl_) return;
-        if (pin_code_.empty()) {
-            lv_label_set_text(pin_lbl_, "_ _ _ _");
-            lv_obj_set_style_text_color(pin_lbl_, theme::col_text_muted(), 0);
-            return;
+        const bool empty = pin_code_.empty();
+        std::string text = "_ _ _ _";
+        if (!empty) {
+            text.clear();
+            text.reserve(pin_code_.size() * 2 + 1);
+            for (std::size_t i = 0; i < pin_code_.size(); ++i) {
+                if (i > 0) text += " ";
+                text += "•";
+            }
         }
-        std::string masked;
-        for (std::size_t i = 0; i < pin_code_.size(); ++i) {
-            if (i > 0) masked += " ";
-            masked += "•";
+        if (last_pin_text_ == text && last_pin_empty_ == empty) return;
+        lv_label_set_text(pin_lbl_, text.c_str());
+        if (last_pin_empty_ != empty) {
+            lv_obj_set_style_text_color(pin_lbl_, empty ? theme::col_text_muted() : theme::col_text(), 0);
         }
-        lv_label_set_text(pin_lbl_, masked.c_str());
-        lv_obj_set_style_text_color(pin_lbl_, theme::col_text(), 0);
+        last_pin_text_ = std::move(text);
+        last_pin_empty_ = empty;
     }
 
     std::function<bool(const std::string&)> on_submit_;
     std::function<void()> on_close_;
     std::string pin_code_;
+    std::string last_pin_text_;
+    bool last_pin_empty_ = false;
     lv_obj_t* pin_lbl_ = nullptr;
     lv_obj_t* err_lbl_ = nullptr;
 };

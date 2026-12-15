@@ -168,26 +168,55 @@ void LockScreenView::sync(const app::AppState& state) {
                   tm_now.tm_mday,
                   i18n::kMonthsFull[tm_now.tm_mon % 12],
                   tm_now.tm_year + 1900);
-    lv_label_set_text(lbl_date_, buf);
+    if (last_date_ != buf) {
+        lv_label_set_text(lbl_date_, buf);
+        last_date_ = buf;
+    }
 
     std::snprintf(buf, sizeof(buf), "%02d:%02d", tm_now.tm_hour, tm_now.tm_min);
-    lv_label_set_text(lbl_time_, buf);
+    if (last_time_ != buf) {
+        lv_label_set_text(lbl_time_, buf);
+        last_time_ = buf;
+    }
 
     const auto& w = state.weather();
     auto_night_ = state.is_night(tm_now.tm_hour);
     const bool night = is_night_at(tm_now.tm_hour);
+    const bool stormy = (w.condition == app::WeatherCondition::Rainy ||
+                         w.condition == app::WeatherCondition::RainThunder ||
+                         w.condition == app::WeatherCondition::Snowy);
 
-    lv_obj_set_style_bg_color(root_, sky_color_for(night, w.condition), 0);
-    lv_image_set_src(img_mountains_, night ? &img_mountains_night : &img_mountains_day);
+    const int sky_key = (night ? 2 : 0) + (stormy ? 1 : 0);
+    if (sky_key != last_sky_key_) {
+        lv_obj_set_style_bg_color(root_, sky_color_for(night, w.condition), 0);
+        last_sky_key_ = sky_key;
+    }
+    const int mountain_key = night ? 1 : 0;
+    if (mountain_key != last_mountain_key_) {
+        lv_image_set_src(img_mountains_, night ? &img_mountains_night : &img_mountains_day);
+        last_mountain_key_ = mountain_key;
+    }
 
+    const int weather_key = w.available ? static_cast<int>(w.condition) : -1;
+    if (weather_key != last_weather_key_) {
+        if (w.available) {
+            lv_obj_remove_flag(weather_row_, LV_OBJ_FLAG_HIDDEN);
+            lv_image_set_src(img_weather_, theme::weather_image_for(w.condition));
+        } else {
+            lv_obj_add_flag(weather_row_, LV_OBJ_FLAG_HIDDEN);
+        }
+        last_weather_key_ = weather_key;
+    }
     if (w.available) {
-        lv_obj_remove_flag(weather_row_, LV_OBJ_FLAG_HIDDEN);
-        lv_image_set_src(img_weather_, theme::weather_image_for(w.condition));
-        lv_label_set_text(lbl_weather_title_, w.label.c_str());
+        if (last_weather_title_ != w.label) {
+            lv_label_set_text(lbl_weather_title_, w.label.c_str());
+            last_weather_title_ = w.label;
+        }
         std::snprintf(buf, sizeof(buf), i18n::kWeatherBetweenFmt, w.temp_low, w.temp_high);
-        lv_label_set_text(lbl_weather_range_, buf);
-    } else {
-        lv_obj_add_flag(weather_row_, LV_OBJ_FLAG_HIDDEN);
+        if (last_weather_range_ != buf) {
+            lv_label_set_text(lbl_weather_range_, buf);
+            last_weather_range_ = buf;
+        }
     }
 
     const bool is_snow = (w.available && w.condition == app::WeatherCondition::Snowy);

@@ -208,25 +208,32 @@ void TemperaturesView::sync_values() {
     }
 }
 
+void TemperaturesView::defer_refresh(bool rooms, bool pills, bool grid) {
+    pending_rooms_ = pending_rooms_ || rooms;
+    pending_pills_ = pending_pills_ || pills;
+    pending_grid_ = pending_grid_ || grid;
+    refresh_deferred_.schedule([this] {
+        if (pending_rooms_) { pending_rooms_ = false; rebuild_room_menu(); }
+        if (pending_pills_) { pending_pills_ = false; rebuild_pills(); }
+        if (pending_grid_)  { pending_grid_ = false;  rebuild_grid(); }
+        sync_values();
+    });
+}
+
 void TemperaturesView::select_room(const std::string& area_id) {
     active_area_id_ = area_id;
-    rebuild_pills();
-    rebuild_grid();
-    sync_values();
+    defer_refresh(true, true, true);
 }
 
 void TemperaturesView::select_type(TempsTypeFilter filter) {
     active_type_ = filter;
-    rebuild_grid();
-    sync_values();
+    defer_refresh(false, false, true);
 }
 
 void TemperaturesView::cycle_sort() {
     const int next = (static_cast<int>(sort_mode_) + 1) % static_cast<int>(TempsSortMode::Count);
     sort_mode_ = static_cast<TempsSortMode>(next);
-    rebuild_pills();
-    rebuild_grid();
-    sync_values();
+    defer_refresh(false, true, true);
 }
 
 } // namespace ui

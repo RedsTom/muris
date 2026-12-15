@@ -4,6 +4,7 @@
 #include "lvgl.h"
 
 #include <array>
+#include <string>
 
 namespace ui {
 
@@ -65,6 +66,15 @@ private:
 
     AmbianceMode ambiance_ = AmbianceMode::Auto;
     bool auto_night_ = false;
+
+    // Last applied values: avoid invalidating the full-screen lockscreen every 250 ms.
+    std::string last_date_;
+    std::string last_time_;
+    std::string last_weather_title_;
+    std::string last_weather_range_;
+    int last_sky_key_ = -1;
+    int last_mountain_key_ = -1;
+    int last_weather_key_ = -2;
 };
 
 } // namespace ui

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../app/app_state.hpp"
+#include "ui_deferred.hpp"
 #include "ui_device_modal.hpp"
 #include "ui_drawer_layout.hpp"
 #include "ui_widgets.hpp"
@@ -60,6 +61,7 @@ private:
     void rebuild_room_menu();
     void rebuild_pills();
     void rebuild_grid();
+    void defer_refresh(bool rooms, bool pills, bool grid);
 
     app::AppState& state_;
     DeviceDetailModal* modal_ = nullptr;
@@ -73,6 +75,10 @@ private:
     std::vector<TempsPillItem> pills_;
     std::vector<ThermostatCardView> climate_views_;
     std::vector<TempSensorCardView> sensor_views_;
+    Deferred refresh_deferred_;
+    bool pending_rooms_ = false;
+    bool pending_pills_ = false;
+    bool pending_grid_ = false;
 };
 
 } // namespace ui
