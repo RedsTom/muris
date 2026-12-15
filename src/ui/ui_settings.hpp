@@ -4,23 +4,32 @@
 #include "../platform/backlight.h"
 #include "../platform/wifi_manager.h"
 #include "ui_lockscreen.hpp"
+#include "ui_settings_devices.hpp"
+#include "ui_settings_display.hpp"
+#include "ui_settings_general.hpp"
+#include "ui_settings_security.hpp"
+#include "ui_settings_wifi.hpp"
 #include "lvgl.h"
 
 #include <array>
 #include <functional>
+#include <memory>
 
 namespace ui {
 
+/** @brief Navigation tabs in the Settings page. */
 enum class SettingsTab : std::size_t {
-    General = 0,
+    Status = 0,
+    Display,
     Devices,
+    Security,
     Wifi,
     Count
 };
 
 /**
- * @brief Settings page ("Paramètres") using the same left-drawer layout as
- * the Control Panel, with General, Device Visibility, and Wi-Fi (on-screen keyboard).
+ * @brief Settings page ("Paramètres") shell hosting the left navigation drawer
+ * and delegating content to Status, Display, Devices, Security, and Wi-Fi tabs.
  */
 class SettingsView {
 public:
@@ -30,29 +39,24 @@ public:
         platform::IWifiManager& wifi_mgr,
         platform::IBacklight& backlight,
         LockScreenView& lockscreen,
+        DeviceDetailModal* modal,
         std::function<void()> on_sync_ui
     );
 
     [[nodiscard]] lv_obj_t* root() const { return root_; }
+
+    /** @brief Switch active Settings tab and hide the Wi-Fi keyboard if leaving Wi-Fi. */
     void select_tab(SettingsTab tab);
+
+    /** @brief Synchronize dynamic labels (HA status, stats). */
     void sync(const app::AppState& state);
+
+    /** @brief Rebuild device visibility rows and indoor sensor selector choices. */
     void rebuild_devices_list();
 
 private:
-    void build_drawer(lv_coord_t panel_h);
-    void build_general_page();
-    void build_devices_page();
-    void build_wifi_page();
-    void open_rename_modal(const std::string& entity_id, const std::string& current_name);
-    void on_wifi_scan_result(const std::vector<platform::WifiNetwork>& networks, const std::string& status);
+    void build_drawer();
 
-    app::AppState& state_;
-    platform::IWifiManager& wifi_mgr_;
-    platform::IBacklight& backlight_;
-    LockScreenView& lockscreen_;
-    std::function<void()> on_sync_ui_;
-
-    SettingsTab active_tab_ = SettingsTab::General;
     lv_obj_t* root_ = nullptr;
     lv_obj_t* drawer_ = nullptr;
     lv_obj_t* content_ = nullptr;
@@ -60,27 +64,11 @@ private:
     std::array<lv_obj_t*, static_cast<std::size_t>(SettingsTab::Count)> nav_btns_{};
     std::array<lv_obj_t*, static_cast<std::size_t>(SettingsTab::Count)> pages_{};
 
-    /* General tab */
-    lv_obj_t* lbl_ha_status_ = nullptr;
-    lv_obj_t* lbl_devices_summary_ = nullptr;
-    lv_obj_t* lbl_brightness_ = nullptr;
-    lv_obj_t* indoor_temp_wrap_ = nullptr;
-    std::array<lv_obj_t*, 4> timeout_btns_{};
-
-    /* Devices visibility tab */
-    lv_obj_t* devices_list_ = nullptr;
-
-    /* Wi-Fi tab */
-    lv_obj_t* ta_ssid_ = nullptr;
-    lv_obj_t* ta_pass_ = nullptr;
-    lv_obj_t* lbl_wifi_status_ = nullptr;
-    lv_obj_t* wifi_list_ = nullptr;
-    lv_obj_t* keyboard_ = nullptr;
-
-    /* Rename modal */
-    lv_obj_t* rename_overlay_ = nullptr;
-    lv_obj_t* rename_ta_ = nullptr;
-    std::string rename_entity_id_;
+    std::unique_ptr<SettingsGeneralTab> status_tab_;
+    std::unique_ptr<SettingsDisplayTab> display_tab_;
+    std::unique_ptr<SettingsDevicesTab> devices_tab_;
+    std::unique_ptr<SettingsSecurityTab> security_tab_;
+    std::unique_ptr<SettingsWifiTab> wifi_tab_;
 };
 
 } // namespace ui
