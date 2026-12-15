@@ -29,8 +29,19 @@ mise exec -- xmake -r -y
 # Smoke test (launches UI, runs a few frames, and exits with code 0)
 mise exec -- xmake run controlscreen_sim --smoke-test
 
+# Run portable src/app unit tests (settings, parsers, weather, energy, protocol, AppState)
+mise exec -- xmake run controlscreen_tests
+
 # Capture BMP screenshots into docs/screenshots/
 mise exec -- xmake run controlscreen_sim --screenshots
+
+# Regenerate embedded fonts from src/ui/assets/*.ttf (needs node + lv_font_conv)
+# Outfit 400/800 + Feather 22/44, trimmed glyph subset (ASCII + French accents + ° + •)
+lv_font_conv --no-compress --format lvgl --bpp 4 --size 22 \
+  --font src/ui/assets/feather.ttf --range 0x20-0x7F \
+  --symbols "check,x,plus,chevron-left,chevron-right,wifi,settings,power,lock,unlock,home,thermometer,wind,droplet,zap,calendar,star,arrow-up,arrow-down,refresh,shield,sliders,trash-2,edit-3,volume-2,play,pause,stop-circle,battery" \
+  -o src/ui/assets/feather_22.c --lv-font-name feather_22
+# Repeat for size 44 with 4x4 glyphs; Outfit uses `--range 0x20-0x7F --range 0xA0-0xFF --symbols "°.•"`.
 ```
 
 > On Windows, stop `controlscreen_sim.exe` before relinking to avoid `LNK1104`.

@@ -75,3 +75,27 @@ target("controlscreen_sim")
 
     set_rundir("$(projectdir)")
 target_end()
+
+-- Portable unit tests for src/app (no LVGL, no OS-specific transport).
+target("controlscreen_tests")
+    set_kind("binary")
+    set_default(false)
+
+    add_files(
+        "tests/*.cpp",
+        "src/app/*.cpp"
+    )
+    add_includedirs("src", "tests")
+    add_options("lang")
+    if get_config("lang") == "en" then
+        add_defines("MURIS_LANG_EN")
+    else
+        add_defines("MURIS_LANG_FR")
+    end
+    add_packages("cjson")
+
+    if is_plat("windows") then
+        add_cxflags("/utf-8")
+    end
+    set_rundir("$(projectdir)")
+target_end()

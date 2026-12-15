@@ -1,0 +1,184 @@
+#include "test_framework.hpp"
+
+#include "app/ha_ws_protocol.hpp"
+#include "app/domain_types.hpp"
+
+#include <string>
+#include <vector>
+
+using namespace ha;
+
+TEST_CASE(ws_auth_handshake) {
+    std::vector<std::string> sent;
+    HaWsProtocol proto([&](const std::string& s) { sent.push_back(s); return true; });
+
+    int conn_calls = 0;
+    HaConnState last_state = HaConnState::Disconnected;
+    proto.set_callbacks(
+        [](const HaEntityUpdate&) {},
+        [&](HaConnState st, const std::string&) { ++conn_calls; last_state = st; }
+    );
+    proto.reset("tok-123");
+
+    CHECK(!proto.send_get_states());
+    proto.set_conn_state(HaConnState::Connected);
+    proto.set_conn_state(HaConnState::Disconnected);
+    proto.set_conn_state(HaConnState::Connected);
+
+    proto.handle_message("{\"type\":\"auth_required\"}");
+    CHECK(proto.conn_state() == HaConnState::Authenticating);
+    CHECK_EQ(last_state, HaConnState::Authenticating);
+    CHECK(!sent.empty());
+    CHECK(sent.back().find("tok-123") != std::string::npos);
+    CHECK(sent.back().find("auth") != std::string::npos);
+
+    proto.handle_message("{\"type\":\"auth_ok\"}");
+    CHECK(proto.conn_state() == HaConnState::Connected);
+    CHECK_EQ(last_state, HaConnState::Connected);
+    CHECK_EQ(conn_calls, 2);
+
+    proto.handle_message("{\"type\":\"auth_invalid\",\"message\":\"bad\"}");
+    CHECK(proto.conn_state() == HaConnState::Error);
+    CHECK_EQ(conn_calls, 3);
+
+    // Malformed frames are ignored safely.
+    proto.handle_message("{not json");
+    proto.handle_message("[]");
+}
+
+TEST_CASE(ws_get_states_and_state_changed) {
+    std::vector<std::string> sent;
+    HaWsProtocol proto([&](const std::string& s) { sent.push_back(s); return true; });
+
+    std::vector<HaEntityUpdate> updates;
+    proto.set_callbacks([&](const HaEntityUpdate& u) { updates.push_back(u); }, nullptr);
+    proto.reset("token");
+    proto.set_conn_state(HaConnState::Connected);
+
+    CHECK(proto.send_get_states());
+    CHECK_EQ(sent.size(), static_cast<std::size_t>(1));
+    CHECK(sent[0].find("\"type\":\"get_states\"") != std::string::npos);
+    CHECK(sent[0].find("\"id\":1") != std::string::npos);
+
+    proto.handle_message(
+        "{\"id\":1,\"type\":\"result\",\"success\":true,\"result\":["
+        "{\"entity_id\":\"light.kitchen\",\"state\":\"on\",\"attributes\":"
+        "{\"friendly_name\":\"Kitchen\",\"brightness\":200,\"supported_features\":1}},"
+        "{\"entity_id\":\"media_player.tv\",\"state\":\"playing\",\"attributes\":{}}"
+        "]}");
+    CHECK_EQ(updates.size(), static_cast<std::size_t>(1));
+    CHECK_EQ(updates[0].entity_id, std::string("light.kitchen"));
+    CHECK_EQ(updates[0].state, std::string("on"));
+    CHECK(updates[0].attributes_json.find("Kitchen") != std::string::npos);
+    CHECK(updates[0].attributes_json.find("brightness") != std::string::npos);
+    CHECK(updates[0].attributes_json.find("supported_features") == std::string::npos);
+
+    proto.handle_message(
+        "{\"type\":\"event\",\"event\":{\"data\":{\"new_state\":"
+        "{\"entity_id\":\"light.kitchen\",\"state\":\"off\",\"attributes\":"
+        "{\"friendly_name\":\"Kitchen\",\"brightness\":0}}}}}");
+    CHECK_EQ(updates.size(), static_cast<std::size_t>(2));
+    CHECK_EQ(updates[1].state, std::string("off"));
+
+    CHECK(proto.send_fetch_registries());
+    CHECK(sent.back().find("config/area_registry/list") != std::string::npos);
+    CHECK(proto.send_subscribe_state_changed());
+    CHECK(sent.back().find("subscribe_events") != std::string::npos);
+    CHECK(proto.send_call_service("light", "turn_on", "light.kitchen", "{\"brightness_pct\":50}"));
+    CHECK(sent.back().find("call_service") != std::string::npos);
+    CHECK(sent.back().find("brightness_pct") != std::string::npos);
+    CHECK(!proto.send_call_service("light", "turn_on", "light.kitchen", "not json"));
+}
+
+TEST_CASE(ws_registry_chain) {
+    std::vector<std::string> sent;
+    HaWsProtocol proto([&](const std::string& s) { sent.push_back(s); return true; });
+
+    int registry_calls = 0;
+    std::vector<HaAreaInfo> areas;
+    std::unordered_map<std::string, std::string> entity_to_area;
+    std::unordered_set<std::string> hidden;
+    proto.set_callbacks(
+        nullptr,
+        nullptr,
+        [&](const std::vector<HaAreaInfo>& a,
+            const std::unordered_map<std::string, std::string>& e2a,
+            const std::unordered_set<std::string>& h) {
+            ++registry_calls;
+            areas = a;
+            entity_to_area = e2a;
+            hidden = h;
+        }
+    );
+    proto.reset("t");
+    proto.set_conn_state(HaConnState::Connected);
+    CHECK(proto.send_fetch_registries());
+
+    proto.handle_message(
+        "{\"id\":1,\"type\":\"result\",\"success\":true,\"result\":["
+        "{\"area_id\":\"kitchen\",\"name\":\"Kitchen\"}]}");
+    CHECK_EQ(registry_calls, 0);
+    CHECK_EQ(sent.size(), static_cast<std::size_t>(2));
+    CHECK(sent.back().find("config/device_registry/list") != std::string::npos);
+
+    proto.handle_message(
+        "{\"id\":2,\"type\":\"result\",\"success\":true,\"result\":["
+        "{\"id\":\"dev1\",\"area_id\":\"kitchen\"}]}");
+    CHECK_EQ(registry_calls, 0);
+    CHECK_EQ(sent.size(), static_cast<std::size_t>(3));
+    CHECK(sent.back().find("config/entity_registry/list") != std::string::npos);
+
+    proto.handle_message(
+        "{\"id\":3,\"type\":\"result\",\"success\":true,\"result\":["
+        "{\"entity_id\":\"light.kitchen\",\"device_id\":\"dev1\"},"
+        "{\"entity_id\":\"light.hidden\",\"area_id\":\"kitchen\",\"hidden_by\":\"integration\"}]}");
+    CHECK_EQ(registry_calls, 1);
+    CHECK_EQ(areas.size(), static_cast<std::size_t>(1));
+    CHECK_EQ(areas[0].area_id, std::string("kitchen"));
+    CHECK_EQ(entity_to_area["light.kitchen"], std::string("kitchen"));
+    CHECK_EQ(entity_to_area["light.hidden"], std::string("kitchen"));
+    CHECK(hidden.count("light.hidden") == 1);
+}
+
+TEST_CASE(ws_forecast_result) {
+    HaWsProtocol proto([](const std::string&) { return true; });
+
+    std::string got_entity;
+    bool got_hourly = true;
+    std::vector<HaForecastEntry> got_entries;
+    proto.set_callbacks(
+        nullptr,
+        nullptr,
+        nullptr,
+        [&](const std::string& entity_id, bool is_hourly, const std::vector<HaForecastEntry>& entries) {
+            got_entity = entity_id;
+            got_hourly = is_hourly;
+            got_entries = entries;
+        }
+    );
+    proto.reset("t");
+    proto.set_conn_state(HaConnState::Connected);
+    CHECK(proto.send_fetch_weather_forecast("weather.home"));
+    CHECK(!proto.send_fetch_weather_forecast(""));
+
+    proto.handle_message(
+        "{\"id\":1,\"type\":\"result\",\"success\":true,\"result\":{\"response\":"
+        "{\"weather.home\":{\"forecast\":["
+        "{\"datetime\":\"2026-05-04T12:00:00\",\"condition\":\"rainy\","
+        "\"temperature\":15.5,\"templow\":8,\"precipitation_probability\":60}]}}}}");
+    CHECK_EQ(got_entity, std::string("weather.home"));
+    CHECK(!got_hourly);
+    CHECK_EQ(got_entries.size(), static_cast<std::size_t>(1));
+    CHECK_EQ(got_entries[0].condition, std::string("rainy"));
+    CHECK_EQ(got_entries[0].temp, 15.5f);
+    CHECK(got_entries[0].has_temp_low);
+    CHECK_EQ(got_entries[0].precip_prob, 60);
+
+    proto.handle_message(
+        "{\"id\":2,\"type\":\"result\",\"success\":true,\"result\":{\"response\":"
+        "{\"weather.home\":{\"forecast\":["
+        "{\"datetime\":\"2026-05-04T15:00:00\",\"condition\":\"sunny\",\"temperature\":18}]}}}}");
+    CHECK(got_hourly);
+    CHECK_EQ(got_entries.size(), static_cast<std::size_t>(1));
+    CHECK_EQ(got_entries[0].temp, 18.0f);
+}

@@ -10,6 +10,10 @@ description = "Run the Windows simulator"
 depends = ["build"]
 run = "xmake run controlscreen_sim"
 
+[tasks.test]
+description = "Build and run portable src/app unit tests"
+run = "xmake build controlscreen_tests && xmake run controlscreen_tests"
+
 [tasks.smoke-test]
 description = "Build and run a quick smoke test of the simulator"
 depends = ["build"]

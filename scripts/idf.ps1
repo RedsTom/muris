@@ -4,6 +4,11 @@
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 
+# Git Bash / MSYS exports MSYSTEM; ESP-IDF rejects that environment. Clear it so
+# the same wrapper works from PowerShell, cmd, and Git Bash.
+Remove-Item Env:MSYSTEM -ErrorAction SilentlyContinue
+Remove-Item Env:MSYS -ErrorAction SilentlyContinue
+
 # Minimal .env loader (KEY=VALUE, '#' comments, optional quotes); real env vars win.
 $envFile = Join-Path $root ".env"
 if (Test-Path $envFile) {
@@ -17,6 +22,7 @@ if (Test-Path $envFile) {
     }
 }
 
+$pythonExe = "python"
 if (-not (Get-Command idf.py -ErrorAction SilentlyContinue)) {
     if (-not $env:IDF_PATH -or -not (Test-Path "$env:IDF_PATH\export.ps1")) {
         Write-Error "ESP-IDF not found. Set IDF_PATH in .env (e.g. IDF_PATH=C:\Espressif\frameworks\esp-idf-v5.4)."
@@ -34,6 +40,7 @@ if (-not (Get-Command idf.py -ErrorAction SilentlyContinue)) {
     if ($base) {
         $tools = Join-Path $base "tools"
         $venv = Get-ChildItem (Join-Path $tools "python_env") -Directory | Sort-Object Name -Descending | Select-Object -First 1
+        $pythonExe = Join-Path $venv.FullName "Scripts\python.exe"
         $extra = @(Join-Path $venv.FullName "Scripts")
         foreach ($glob in "riscv32-esp-elf\*\riscv32-esp-elf\bin", "cmake\*\bin", "ninja\*", "idf-exe\*", "ccache\*\*", "esp-clang\*\esp-clang\bin") {
             $extra += Get-ChildItem (Join-Path $tools "tools\$glob") -Directory -ErrorAction SilentlyContinue | ForEach-Object FullName
@@ -55,4 +62,4 @@ if ($env:IDF_PORT -and ($args -contains "flash" -or $args -contains "monitor")) 
 $idfArgs += $args
 
 Push-Location (Join-Path $root "firmware")
-try { & python (Join-Path $env:IDF_PATH "tools\idf.py") @idfArgs; exit $LASTEXITCODE } finally { Pop-Location }
+try { & $pythonExe (Join-Path $env:IDF_PATH "tools\idf.py") @idfArgs; exit $LASTEXITCODE } finally { Pop-Location }

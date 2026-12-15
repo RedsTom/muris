@@ -6,11 +6,21 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
+# On Windows (Git Bash / MSYS2 / Cygwin), delegate to the PowerShell wrapper.
+# ESP-IDF no longer supports MSYS and EIM toolchains are not found by export.sh.
+if [[ "${OS:-}" == "Windows_NT" || "$(uname -s 2>/dev/null || true)" == MINGW* || "$(uname -s 2>/dev/null || true)" == MSYS* || "$(uname -s 2>/dev/null || true)" == CYGWIN* ]]; then
+  unset MSYSTEM MSYS MINGW_PREFIX MINGW_CHOST MSYSTEM_PREFIX MSYSTEM_CHOST
+  if command -v pwsh >/dev/null 2>&1; then
+    exec pwsh -NoProfile -ExecutionPolicy Bypass -File "$ROOT/scripts/idf.ps1" "$@"
+  fi
+  exec powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$ROOT/scripts/idf.ps1" "$@"
+fi
+
 # Minimal .env loader: only IDF_PATH / IDF_PORT, real env vars win.
 if [[ -f "$ROOT/.env" ]]; then
   while IFS= read -r line || [[ -n "$line" ]]; do
     if [[ "$line" =~ ^[[:space:]]*(IDF_PATH|IDF_PORT)[[:space:]]*=[[:space:]]*(.*)$ ]]; then
-      name="${BASH_REMATCH[1]}"; val="${BASH_REMATCH[2]%"${BASH_REMATCH[2]##*[![:space:]]}"}"
+      name="${BASH_REMATCH[1]}"; val="${BASH_REMATCH[2]%\"${BASH_REMATCH[2]##*[![:space:]]}\"}"
       val="${val%\"}"; val="${val#\"}"; val="${val%\'}"; val="${val#\'}"
       if [[ -n "$val" && -z "${!name:-}" ]]; then export "$name=$val"; fi
     fi
