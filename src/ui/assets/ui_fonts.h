@@ -40,6 +40,7 @@ inline constexpr const char* kHome        = "\xEF\x86\x84"; /* 0xf184 home */
 inline constexpr const char* kLock        = "\xEF\x86\x93"; /* 0xf193 lock */
 inline constexpr const char* kMenu        = "\xEF\x86\x9C"; /* 0xf19c menu */
 inline constexpr const char* kMoon        = "\xEF\x86\xA7"; /* 0xf1a7 moon */
+inline constexpr const char* kPlus        = "\xEF\x87\x80"; /* 0xf1c0 plus */
 inline constexpr const char* kPower       = "\xEF\x87\x84"; /* 0xf1c4 power */
 inline constexpr const char* kRefresh     = "\xEF\x87\x88"; /* 0xf1c8 refresh-cw */
 inline constexpr const char* kGear        = "\xEF\x87\x93"; /* 0xf1d3 settings */
