@@ -1,25 +1,23 @@
 #include "ui_lockscreen.hpp"
+
 #include "../app/i18n.hpp"
-#include "ui_theme.hpp"
+#include "../app/json_helpers.hpp"
 #include "assets/ui_fonts.h"
 #include "assets/ui_images.h"
+#include "ui_theme.hpp"
 
 #include <cstdio>
-#include <ctime>
 
 namespace ui {
 namespace {
 
-const lv_image_dsc_t* weather_image_for(app::WeatherCondition cond) {
-    switch (cond) {
-        case app::WeatherCondition::Sunny:        return &img_weather_sunny;
-        case app::WeatherCondition::PartlyCloudy: return &img_weather_partly_cloudy;
-        case app::WeatherCondition::Rainy:        return &img_weather_rainy;
-        case app::WeatherCondition::RainThunder:  return &img_weather_rain_thunder;
-        case app::WeatherCondition::Snowy:        return &img_weather_snowy;
-    }
-    return &img_weather_sunny;
-}
+constexpr lv_coord_t kMountainsY = 325;
+constexpr lv_coord_t kHeaderPad = 96;
+constexpr lv_coord_t kSnowLayerH = 560;
+constexpr int16_t kSnowResetY = 545;
+constexpr uint32_t kSnowTickMs = 50;
+constexpr int kNightEndHour = 7;
+constexpr int kNightStartHour = 20;
 
 lv_color_t sky_color_for(bool night, app::WeatherCondition cond) {
     const bool stormy = (cond == app::WeatherCondition::Rainy ||
@@ -41,36 +39,44 @@ LockScreenView::LockScreenView(lv_obj_t* parent, const app::AppState& state) {
     lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* Snow layer in the sky (behind the mountains) */
     build_snow_layer();
 
-    /* Mountain landscape at bottom (y=325..800) */
+    // Mountain landscape anchored to the lower half of the screen.
     img_mountains_ = lv_image_create(root_);
     lv_image_set_src(img_mountains_, &img_mountains_day);
-    lv_obj_set_pos(img_mountains_, 0, 325);
+    lv_obj_set_pos(img_mountains_, 0, kMountainsY);
 
-    /* Header row at top (padding 96px, space-between) */
+    build_header();
+
+    snow_timer_ = lv_timer_create([](lv_timer_t* t) {
+        static_cast<LockScreenView*>(lv_timer_get_user_data(t))->step_snow();
+    }, kSnowTickMs, this);
+    lv_timer_pause(snow_timer_);
+
+    sync(state);
+}
+
+LockScreenView::~LockScreenView() {
+    if (snow_timer_) {
+        lv_timer_delete(snow_timer_);
+        snow_timer_ = nullptr;
+    }
+}
+
+void LockScreenView::build_header() {
     lv_obj_t* header = lv_obj_create(root_);
     lv_obj_set_size(header, theme::kScreenWidth, LV_SIZE_CONTENT);
     lv_obj_set_pos(header, 0, 0);
     lv_obj_set_style_bg_opa(header, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(header, 0, 0);
-    lv_obj_set_style_pad_hor(header, 96, 0);
-    lv_obj_set_style_pad_ver(header, 96, 0);
+    lv_obj_set_style_pad_hor(header, kHeaderPad, 0);
+    lv_obj_set_style_pad_ver(header, kHeaderPad, 0);
     lv_obj_set_flex_flow(header, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(header, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(header, LV_OBJ_FLAG_SCROLLABLE);
 
-    /* Left: Date + Giant Clock */
-    lv_obj_t* dt_col = lv_obj_create(header);
-    lv_obj_set_size(dt_col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(dt_col, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(dt_col, 0, 0);
-    lv_obj_set_style_pad_all(dt_col, 0, 0);
-    lv_obj_set_style_pad_row(dt_col, 4, 0);
-    lv_obj_set_flex_flow(dt_col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(dt_col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_remove_flag(dt_col, LV_OBJ_FLAG_SCROLLABLE);
+    // Left: Date + Giant Clock
+    lv_obj_t* dt_col = theme::make_col(header, 4, LV_FLEX_ALIGN_START);
 
     lbl_date_ = lv_label_create(dt_col);
     lv_obj_set_style_text_font(lbl_date_, &font_inter_48, 0);
@@ -80,26 +86,12 @@ LockScreenView::LockScreenView(lv_obj_t* parent, const app::AppState& state) {
     lv_obj_set_style_text_font(lbl_time_, &font_inter_128, 0);
     lv_obj_set_style_text_color(lbl_time_, theme::col_text(), 0);
 
-    /* Right: Weather Info + 128x128 Icon */
-    weather_row_ = lv_obj_create(header);
-    lv_obj_set_size(weather_row_, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(weather_row_, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(weather_row_, 0, 0);
-    lv_obj_set_style_pad_all(weather_row_, 0, 0);
+    // Right: Weather Info + 128x128 Icon
+    weather_row_ = theme::make_row(header, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START);
+    lv_obj_set_width(weather_row_, LV_SIZE_CONTENT);
     lv_obj_set_style_pad_column(weather_row_, 23, 0);
-    lv_obj_set_flex_flow(weather_row_, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(weather_row_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(weather_row_, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t* w_col = lv_obj_create(weather_row_);
-    lv_obj_set_size(w_col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_opa(w_col, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(w_col, 0, 0);
-    lv_obj_set_style_pad_all(w_col, 0, 0);
-    lv_obj_set_style_pad_row(w_col, 6, 0);
-    lv_obj_set_flex_flow(w_col, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(w_col, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
-    lv_obj_remove_flag(w_col, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t* w_col = theme::make_col(weather_row_, 6, LV_FLEX_ALIGN_END);
 
     lbl_weather_title_ = lv_label_create(w_col);
     lv_obj_set_style_text_font(lbl_weather_title_, &font_inter_48, 0);
@@ -111,17 +103,11 @@ LockScreenView::LockScreenView(lv_obj_t* parent, const app::AppState& state) {
 
     img_weather_ = lv_image_create(weather_row_);
     lv_image_set_src(img_weather_, &img_weather_sunny);
-
-    lv_timer_create([](lv_timer_t* t) {
-        static_cast<LockScreenView*>(lv_timer_get_user_data(t))->step_snow();
-    }, 50, this);
-
-    sync(state);
 }
 
 void LockScreenView::build_snow_layer() {
     snow_layer_ = lv_obj_create(root_);
-    lv_obj_set_size(snow_layer_, theme::kScreenWidth, 560);
+    lv_obj_set_size(snow_layer_, theme::kScreenWidth, kSnowLayerH);
     lv_obj_set_pos(snow_layer_, 0, 0);
     lv_obj_set_style_bg_opa(snow_layer_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(snow_layer_, 0, 0);
@@ -129,6 +115,7 @@ void LockScreenView::build_snow_layer() {
     lv_obj_remove_flag(snow_layer_, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
     lv_obj_add_flag(snow_layer_, LV_OBJ_FLAG_HIDDEN);
 
+    // Deterministic LCG so flake distribution is consistent across runs without <random> overhead.
     uint32_t seed = 42u;
     auto next_rand = [&seed]() -> uint32_t {
         seed = seed * 1664525u + 1013904223u;
@@ -138,7 +125,7 @@ void LockScreenView::build_snow_layer() {
     for (auto& sf : snowflakes_) {
         const int16_t size = static_cast<int16_t>(4 + (next_rand() % 7));
         sf.x = static_cast<int16_t>(next_rand() % (theme::kScreenWidth - 16));
-        sf.y = static_cast<int16_t>(next_rand() % 540);
+        sf.y = static_cast<int16_t>(next_rand() % (kSnowResetY - 5));
         sf.speed = static_cast<int8_t>(1 + (size / 3));
 
         sf.dot = lv_obj_create(snow_layer_);
@@ -155,8 +142,9 @@ void LockScreenView::build_snow_layer() {
 void LockScreenView::step_snow() {
     if (!snow_active_) return;
     for (auto& sf : snowflakes_) {
+        if (!sf.dot) continue;
         sf.y += sf.speed;
-        if (sf.y > 545) sf.y = -10;
+        if (sf.y > kSnowResetY) sf.y = -10;
         lv_obj_set_y(sf.dot, sf.y);
     }
 }
@@ -165,27 +153,14 @@ void LockScreenView::set_ambiance(AmbianceMode mode) {
     ambiance_ = mode;
 }
 
-bool LockScreenView::is_night_now() const {
+bool LockScreenView::is_night_at(int local_hour) const {
     if (ambiance_ == AmbianceMode::Day) return false;
     if (ambiance_ == AmbianceMode::Night) return true;
-    std::time_t now = std::time(nullptr);
-    std::tm tm_now{};
-#ifdef _WIN32
-    localtime_s(&tm_now, &now);
-#else
-    localtime_r(&now, &tm_now);
-#endif
-    return (tm_now.tm_hour < 7 || tm_now.tm_hour >= 20);
+    return auto_night_;
 }
 
 void LockScreenView::sync(const app::AppState& state) {
-    std::time_t now = std::time(nullptr);
-    std::tm tm_now{};
-#ifdef _WIN32
-    localtime_s(&tm_now, &now);
-#else
-    localtime_r(&now, &tm_now);
-#endif
+    const std::tm tm_now = app::util::local_time_now();
 
     char buf[96];
     std::snprintf(buf, sizeof(buf), "%s %d %s %d",
@@ -199,14 +174,15 @@ void LockScreenView::sync(const app::AppState& state) {
     lv_label_set_text(lbl_time_, buf);
 
     const auto& w = state.weather();
-    const bool night = is_night_now();
+    auto_night_ = state.is_night(tm_now.tm_hour);
+    const bool night = is_night_at(tm_now.tm_hour);
 
     lv_obj_set_style_bg_color(root_, sky_color_for(night, w.condition), 0);
     lv_image_set_src(img_mountains_, night ? &img_mountains_night : &img_mountains_day);
 
     if (w.available) {
         lv_obj_remove_flag(weather_row_, LV_OBJ_FLAG_HIDDEN);
-        lv_image_set_src(img_weather_, weather_image_for(w.condition));
+        lv_image_set_src(img_weather_, theme::weather_image_for(w.condition));
         lv_label_set_text(lbl_weather_title_, w.label.c_str());
         std::snprintf(buf, sizeof(buf), i18n::kWeatherBetweenFmt, w.temp_low, w.temp_high);
         lv_label_set_text(lbl_weather_range_, buf);
@@ -217,8 +193,13 @@ void LockScreenView::sync(const app::AppState& state) {
     const bool is_snow = (w.available && w.condition == app::WeatherCondition::Snowy);
     if (is_snow != snow_active_) {
         snow_active_ = is_snow;
-        if (is_snow) lv_obj_remove_flag(snow_layer_, LV_OBJ_FLAG_HIDDEN);
-        else         lv_obj_add_flag(snow_layer_, LV_OBJ_FLAG_HIDDEN);
+        if (is_snow) {
+            lv_obj_remove_flag(snow_layer_, LV_OBJ_FLAG_HIDDEN);
+            if (snow_timer_) lv_timer_resume(snow_timer_);
+        } else {
+            lv_obj_add_flag(snow_layer_, LV_OBJ_FLAG_HIDDEN);
+            if (snow_timer_) lv_timer_pause(snow_timer_);
+        }
     }
 }
 

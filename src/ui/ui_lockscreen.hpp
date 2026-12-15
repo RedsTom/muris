@@ -16,24 +16,30 @@ enum class AmbianceMode {
 
 /**
  * @brief Figma Lock Screen ("Accueil") with dynamic sky color, Day/Night
- * mountain landscape, giant clock, and weather icon + range.
+ * mountain landscape, giant clock, weather icon + range, and snow overlay.
  */
 class LockScreenView {
 public:
     LockScreenView(lv_obj_t* parent, const app::AppState& state);
+    ~LockScreenView();
+
+    LockScreenView(const LockScreenView&) = delete;
+    LockScreenView& operator=(const LockScreenView&) = delete;
 
     [[nodiscard]] lv_obj_t* root() const { return root_; }
 
+    /** @brief Set the Day/Night ambiance override (call sync() to apply immediately). */
     void set_ambiance(AmbianceMode mode);
     [[nodiscard]] AmbianceMode ambiance() const { return ambiance_; }
 
-    /** @brief Refresh clock, date, sky, mountains, and weather from AppState. */
+    /** @brief Refresh clock, date, sky, mountains, snow animation, and weather from AppState. */
     void sync(const app::AppState& state);
 
 private:
-    bool is_night_now() const;
+    void build_header();
     void build_snow_layer();
     void step_snow();
+    [[nodiscard]] bool is_night_at(int local_hour) const;
 
     struct Snowflake {
         lv_obj_t* dot = nullptr;
@@ -46,6 +52,7 @@ private:
 
     lv_obj_t* root_ = nullptr;
     lv_obj_t* snow_layer_ = nullptr;
+    lv_timer_t* snow_timer_ = nullptr;
     std::array<Snowflake, kSnowflakeCount> snowflakes_{};
     bool snow_active_ = false;
     lv_obj_t* img_mountains_ = nullptr;
@@ -57,6 +64,7 @@ private:
     lv_obj_t* img_weather_ = nullptr;
 
     AmbianceMode ambiance_ = AmbianceMode::Auto;
+    bool auto_night_ = false;
 };
 
 } // namespace ui

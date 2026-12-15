@@ -16,15 +16,17 @@ struct LightCardView {
     lv_obj_t* icon_lbl = nullptr;
     lv_obj_t* state_lbl = nullptr;
 
+    /** @brief Synchronize card colors, brightness, and on/off label with entity state. */
     void sync(const app::LightEntity& entity) const;
 };
 
-/** @brief Widget handles for a shutter/cover card (open/stop/close + slider). */
+/** @brief Widget handles for a shutter/cover card (visual window indicator + open/stop/close). */
 struct CoverCardView {
     std::string entity_id;
     lv_obj_t* pos_lbl = nullptr;
-    lv_obj_t* slider = nullptr;
+    lv_obj_t* shutter_fill = nullptr;
 
+    /** @brief Synchronize cover status label and visual shutter descent. */
     void sync(const app::CoverEntity& entity) const;
 };
 
@@ -37,6 +39,7 @@ struct ThermostatCardView {
     lv_obj_t* mode_btn = nullptr;
     lv_obj_t* mode_lbl = nullptr;
 
+    /** @brief Synchronize temperatures, HVAC mode pill, and accent colors. */
     void sync(const app::ClimateEntity& entity) const;
 };
 
@@ -45,14 +48,16 @@ struct AlarmCardView {
     std::string entity_id;
     lv_obj_t* status_lbl = nullptr;
 
-    void sync(const char* text, lv_color_t color) const;
+    /** @brief Synchronize alarm status text and semantic color from entity state. */
+    void sync(const app::AlarmEntity& entity) const;
 };
 
-/** @brief Widget handles for a temperature sensor card. */
+/** @brief Widget handles for a temperature or humidity sensor card. */
 struct TempSensorCardView {
     std::string entity_id;
     lv_obj_t* value_lbl = nullptr;
 
+    /** @brief Synchronize sensor numeric value and unit label. */
     void sync(const app::TempSensorEntity& entity) const;
 };
 
@@ -61,9 +66,32 @@ struct VacuumCardView {
     std::string entity_id;
     lv_obj_t* status_lbl = nullptr;
 
+    /** @brief Synchronize vacuum status, battery percentage, and accent color. */
     void sync(const app::VacuumEntity& entity) const;
 };
 
+/** @brief Widget handles for a smart lock card. */
+struct LockCardView {
+    std::string entity_id;
+    lv_obj_t* icon_lbl = nullptr;
+    lv_obj_t* status_lbl = nullptr;
+
+    /** @brief Synchronize lock icon, state label, and semantic color. */
+    void sync(const app::LockEntity& entity) const;
+};
+
+/** @brief Widget handles for a door/window/motion/safety binary sensor card. */
+struct BinarySensorCardView {
+    std::string entity_id;
+    lv_obj_t* card = nullptr;
+    lv_obj_t* icon_lbl = nullptr;
+    lv_obj_t* state_lbl = nullptr;
+
+    /** @brief Synchronize open/alert state, border accent, and icon color. */
+    void sync(const app::BinarySensorEntity& entity) const;
+};
+
+/** @brief Create a light/switch card (tap toggles, long-press opens detail modal if non-null). */
 LightCardView create_light_card(
     lv_obj_t* parent,
     app::AppState& state,
@@ -71,6 +99,7 @@ LightCardView create_light_card(
     DeviceDetailModal* modal = nullptr
 );
 
+/** @brief Create a cover/shutter card with slider and Open/Stop/Close controls. */
 CoverCardView create_cover_card(
     lv_obj_t* parent,
     app::AppState& state,
@@ -78,6 +107,7 @@ CoverCardView create_cover_card(
     DeviceDetailModal* modal = nullptr
 );
 
+/** @brief Create a thermostat card with +/- 0.5°C steppers and quick mode toggle. */
 ThermostatCardView create_thermostat_card(
     lv_obj_t* parent,
     app::AppState& state,
@@ -85,6 +115,7 @@ ThermostatCardView create_thermostat_card(
     DeviceDetailModal* modal = nullptr
 );
 
+/** @brief Create an alarm panel card with Disarm (PIN modal), Night, and Away buttons. */
 AlarmCardView create_alarm_card(
     lv_obj_t* parent,
     app::AppState& state,
@@ -92,17 +123,35 @@ AlarmCardView create_alarm_card(
     DeviceDetailModal* modal = nullptr
 );
 
+/** @brief Create a temperature or humidity sensor card (long-press opens 24h history if modal != nullptr). */
 TempSensorCardView create_temp_sensor_card(
     lv_obj_t* parent,
     const app::TempSensorEntity& entity,
-    const std::string& area_name = {}
+    const std::string& area_name = {},
+    DeviceDetailModal* modal = nullptr
 );
 
+/** @brief Create a robot vacuum card with Start/Pause/Dock buttons and room-cleaning modal. */
 VacuumCardView create_vacuum_card(
     lv_obj_t* parent,
     app::AppState& state,
     const app::VacuumEntity& entity,
     DeviceDetailModal* modal = nullptr
+);
+
+/** @brief Create a smart lock card with Lock/Unlock actions (PIN-gated unlock when Settings PIN is enabled). */
+LockCardView create_lock_card(
+    lv_obj_t* parent,
+    app::AppState& state,
+    const app::LockEntity& entity,
+    DeviceDetailModal* modal = nullptr
+);
+
+/** @brief Create a door/window/motion/safety binary sensor card. */
+BinarySensorCardView create_binary_sensor_card(
+    lv_obj_t* parent,
+    const app::BinarySensorEntity& entity,
+    const std::string& area_name = {}
 );
 
 } // namespace ui

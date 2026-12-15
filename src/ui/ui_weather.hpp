@@ -14,6 +14,7 @@ public:
 
     [[nodiscard]] lv_obj_t* root() const { return root_; }
 
+    /** @brief Rebuild the weather hero card, metrics, hourly strip, and daily list. */
     void rebuild(const app::AppState& state);
 
 private:

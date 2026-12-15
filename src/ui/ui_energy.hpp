@@ -14,6 +14,10 @@ public:
 
     [[nodiscard]] lv_obj_t* root() const { return root_; }
 
+    /**
+     * @brief Rebuild the day navigation bar and electricity/water meter cards.
+     * Takes mutable AppState& because day-navigation buttons invoke shift_energy_day().
+     */
     void rebuild(app::AppState& state);
 
 private:

@@ -1,15 +1,23 @@
 #pragma once
 
+#include "../app/domain_types.hpp"
 #include "assets/ui_fonts.h"
+#include "assets/ui_images.h"
 #include "lvgl.h"
+
+#include <utility>
 
 namespace ui::theme {
 
 inline constexpr lv_coord_t kScreenWidth   = 1280;
 inline constexpr lv_coord_t kScreenHeight  = 800;
-inline constexpr lv_coord_t kTopbarHeight  = 112;
+inline constexpr lv_coord_t kTopbarHeight  = 76;
 inline constexpr lv_coord_t kBottomBarY    = 715;
 inline constexpr lv_coord_t kBottomBarH    = 85;
+inline constexpr lv_coord_t kPanelHeight   = kBottomBarY - kTopbarHeight;
+inline constexpr lv_coord_t kDrawerWidth   = 220;
+inline constexpr lv_coord_t kCardRadius    = 14;
+inline constexpr lv_coord_t kButtonRadius  = 8;
 
 /* Modern dark slate palette */
 inline lv_color_t col_bg()          { return lv_color_hex(0x14161D); }
@@ -21,12 +29,13 @@ inline lv_color_t col_btn_active()  { return lv_color_hex(0x31384A); }
 inline lv_color_t col_border()      { return lv_color_hex(0x32384A); }
 inline lv_color_t col_text()        { return lv_color_hex(0xF8FAFC); }
 inline lv_color_t col_text_muted()  { return lv_color_hex(0x94A3B8); }
+inline lv_color_t col_backdrop()    { return lv_color_hex(0x000000); }
 
 /* Lock Screen sky colors */
-inline lv_color_t col_sky_day_sun()    { return lv_color_hex(0x0FBCF9); }
-inline lv_color_t col_sky_day_storm()  { return lv_color_hex(0x6593A3); }
-inline lv_color_t col_sky_night_sun()  { return lv_color_hex(0x171750); }
-inline lv_color_t col_sky_night_storm(){ return lv_color_hex(0x272740); }
+inline lv_color_t col_sky_day_sun()     { return lv_color_hex(0x0FBCF9); }
+inline lv_color_t col_sky_day_storm()   { return lv_color_hex(0x6593A3); }
+inline lv_color_t col_sky_night_sun()   { return lv_color_hex(0x171750); }
+inline lv_color_t col_sky_night_storm() { return lv_color_hex(0x272740); }
 
 /* Semantic accents */
 inline lv_color_t col_primary()     { return lv_color_hex(0x0FBCF9); }
@@ -37,18 +46,47 @@ inline lv_color_t col_green_dark()  { return lv_color_hex(0x064E3B); }
 inline lv_color_t col_red()         { return lv_color_hex(0xEF4444); }
 inline lv_color_t col_red_dark()    { return lv_color_hex(0x4C1118); }
 
+/**
+ * @brief Allocate a heap context bound to an LVGL object's lifetime (deleted on LV_EVENT_DELETE).
+ */
+template <typename T>
+inline T* attach_ctx(lv_obj_t* obj, T value) {
+    auto* ptr = new T(std::move(value));
+    lv_obj_add_event_cb(obj, [](lv_event_t* e) {
+        delete static_cast<T*>(lv_event_get_user_data(e));
+    }, LV_EVENT_DELETE, ptr);
+    return ptr;
+}
+
+/** @brief Map a normalized WeatherCondition to its embedded LVGL image descriptor. */
+inline const lv_image_dsc_t* weather_image_for(app::WeatherCondition cond) {
+    switch (cond) {
+        case app::WeatherCondition::Sunny:        return &img_weather_sunny;
+        case app::WeatherCondition::PartlyCloudy: return &img_weather_partly_cloudy;
+        case app::WeatherCondition::Rainy:        return &img_weather_rainy;
+        case app::WeatherCondition::RainThunder:  return &img_weather_rain_thunder;
+        case app::WeatherCondition::Snowy:        return &img_weather_snowy;
+    }
+    return &img_weather_sunny;
+}
+
 /** @brief Apply modern dark card styling to an LVGL container. */
 inline void style_card(lv_obj_t* obj) {
     lv_obj_set_style_bg_color(obj, col_surface(), 0);
     lv_obj_set_style_bg_opa(obj, LV_OPA_COVER, 0);
     lv_obj_set_style_border_color(obj, col_border(), 0);
     lv_obj_set_style_border_width(obj, 1, 0);
-    lv_obj_set_style_radius(obj, 14, 0);
+    lv_obj_set_style_radius(obj, kCardRadius, 0);
     lv_obj_set_style_pad_all(obj, 18, 0);
     lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLLABLE);
 }
 
-/** @brief Create a transparent, non-scrollable flex row container. */
+/**
+ * @brief Create a transparent, non-scrollable flex row container.
+ *
+ * LVGL 9 pitfall: never combine LV_SIZE_CONTENT width with LV_FLEX_ALIGN_END;
+ * use LV_FLEX_ALIGN_START inside a LV_FLEX_ALIGN_SPACE_BETWEEN parent instead.
+ */
 inline lv_obj_t* make_row(lv_obj_t* parent, lv_coord_t h, lv_flex_align_t main_align) {
     lv_obj_t* row = lv_obj_create(parent);
     lv_obj_set_size(row, LV_PCT(100), h);
@@ -61,6 +99,123 @@ inline lv_obj_t* make_row(lv_obj_t* parent, lv_coord_t h, lv_flex_align_t main_a
     return row;
 }
 
+/** @brief Create a transparent, non-scrollable flex column container. */
+inline lv_obj_t* make_col(
+    lv_obj_t* parent,
+    lv_coord_t pad_row = 4,
+    lv_flex_align_t cross_align = LV_FLEX_ALIGN_START
+) {
+    lv_obj_t* col = lv_obj_create(parent);
+    lv_obj_set_size(col, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(col, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(col, 0, 0);
+    lv_obj_set_style_pad_all(col, 0, 0);
+    lv_obj_set_style_pad_row(col, pad_row, 0);
+    lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(col, LV_FLEX_ALIGN_START, cross_align, cross_align);
+    lv_obj_remove_flag(col, LV_OBJ_FLAG_SCROLLABLE);
+    return col;
+}
+
+/** @brief Create a transparent, non-scrollable wrapping flex row container. */
+inline lv_obj_t* make_wrap_row(lv_obj_t* parent, lv_coord_t gap = 12) {
+    lv_obj_t* wrap = lv_obj_create(parent);
+    lv_obj_set_width(wrap, LV_PCT(100));
+    lv_obj_set_height(wrap, LV_SIZE_CONTENT);
+    lv_obj_set_style_bg_opa(wrap, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(wrap, 0, 0);
+    lv_obj_set_style_pad_all(wrap, 0, 0);
+    lv_obj_set_style_pad_row(wrap, gap, 0);
+    lv_obj_set_style_pad_column(wrap, gap, 0);
+    lv_obj_set_flex_flow(wrap, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_remove_flag(wrap, LV_OBJ_FLAG_SCROLLABLE);
+    return wrap;
+}
+
+/** @brief Create a scrollable full-width page root positioned between topbar and bottom bar. */
+inline lv_obj_t* make_page_root(
+    lv_obj_t* parent,
+    lv_coord_t pad_hor = 32,
+    lv_coord_t pad_ver = 18,
+    lv_coord_t pad_row = 16
+) {
+    lv_obj_t* root = lv_obj_create(parent);
+    lv_obj_set_size(root, kScreenWidth, kPanelHeight);
+    lv_obj_set_pos(root, 0, kTopbarHeight);
+    lv_obj_set_style_bg_opa(root, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(root, 0, 0);
+    lv_obj_set_style_pad_hor(root, pad_hor, 0);
+    lv_obj_set_style_pad_ver(root, pad_ver, 0);
+    lv_obj_set_style_pad_row(root, pad_row, 0);
+    lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scrollbar_mode(root, LV_SCROLLBAR_MODE_AUTO);
+    return root;
+}
+
+/** @brief Create a muted section title label spanning full width. */
+inline lv_obj_t* make_section_title(lv_obj_t* parent, const char* title) {
+    lv_obj_t* lbl = lv_label_create(parent);
+    lv_label_set_text(lbl, title);
+    lv_obj_set_width(lbl, LV_PCT(100));
+    lv_obj_set_style_text_font(lbl, &font_inter_24, 0);
+    lv_obj_set_style_text_color(lbl, col_text_muted(), 0);
+    return lbl;
+}
+
+/** @brief Create a card header row containing a Feather icon and an Inter 24 title. */
+inline lv_obj_t* make_card_header(
+    lv_obj_t* parent,
+    const char* icon_utf8,
+    const char* title,
+    lv_color_t icon_color = col_primary()
+) {
+    lv_obj_t* hdr = make_row(parent, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_column(hdr, 10, 0);
+
+    lv_obj_t* ico = lv_label_create(hdr);
+    lv_label_set_text(ico, icon_utf8);
+    lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+    lv_obj_set_style_text_color(ico, icon_color, 0);
+
+    lv_obj_t* lbl = lv_label_create(hdr);
+    lv_label_set_text(lbl, title);
+    lv_obj_set_style_text_font(lbl, &font_inter_24, 0);
+    lv_obj_set_style_text_color(lbl, col_text(), 0);
+    return hdr;
+}
+
+/** @brief Create a full-screen semi-transparent modal backdrop overlay. */
+inline lv_obj_t* make_backdrop(lv_obj_t* parent) {
+    lv_obj_t* overlay = lv_obj_create(parent);
+    lv_obj_set_size(overlay, kScreenWidth, kScreenHeight);
+    lv_obj_set_pos(overlay, 0, 0);
+    lv_obj_set_style_bg_color(overlay, col_backdrop(), 0);
+    lv_obj_set_style_bg_opa(overlay, LV_OPA_70, 0);
+    lv_obj_set_style_border_width(overlay, 0, 0);
+    lv_obj_set_style_radius(overlay, 0, 0);
+    lv_obj_set_style_pad_all(overlay, 0, 0);
+    lv_obj_remove_flag(overlay, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(overlay, LV_OBJ_FLAG_CLICKABLE);
+    return overlay;
+}
+
+/** @brief Prevent LVGL default theme from morphing button dimensions/outline on press and enlarge touch hitbox. */
+inline void style_button_no_press_morph(lv_obj_t* btn) {
+    lv_obj_set_style_transform_width(btn, 0, LV_STATE_PRESSED);
+    lv_obj_set_style_transform_height(btn, 0, LV_STATE_PRESSED);
+    lv_obj_set_style_shadow_width(btn, 0, LV_STATE_PRESSED);
+    lv_obj_set_style_outline_width(btn, 0, LV_STATE_PRESSED);
+    lv_obj_set_style_outline_width(btn, 0, LV_STATE_FOCUSED);
+    lv_obj_set_style_outline_width(btn, 0, LV_STATE_FOCUS_KEY);
+    lv_obj_set_ext_click_area(btn, 10);
+}
+
+/** @brief Enlarge LVGL switch visuals and touch hitbox for comfortable wall-panel tapping. */
+inline void style_switch(lv_obj_t* sw) {
+    lv_obj_set_size(sw, 62, 34);
+    lv_obj_set_ext_click_area(sw, 16);
+}
+
 /** @brief Create a Figma-styled text button. */
 inline lv_obj_t* make_button(
     lv_obj_t* parent,
@@ -71,11 +226,12 @@ inline lv_obj_t* make_button(
     const lv_font_t* font = &font_inter_18
 ) {
     lv_obj_t* btn = lv_button_create(parent);
+    style_button_no_press_morph(btn);
     if (w > 0) lv_obj_set_width(btn, w);
     if (h > 0) lv_obj_set_height(btn, h);
     lv_obj_set_style_bg_color(btn, bg_color, 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(btn, 8, 0);
+    lv_obj_set_style_radius(btn, kButtonRadius, 0);
     lv_obj_set_style_shadow_width(btn, 0, 0);
     lv_obj_set_style_border_width(btn, 1, 0);
     lv_obj_set_style_border_color(btn, col_border(), 0);
@@ -95,20 +251,24 @@ inline lv_obj_t* make_icon_button(
     const char* text,
     lv_coord_t w,
     lv_coord_t h,
-    lv_color_t bg_color
+    lv_color_t bg_color,
+    lv_coord_t pad_hor = 14,
+    lv_coord_t pad_col = 8
 ) {
     lv_obj_t* btn = lv_button_create(parent);
+    style_button_no_press_morph(btn);
     if (w > 0) lv_obj_set_width(btn, w);
+    else       lv_obj_set_width(btn, LV_SIZE_CONTENT);
     if (h > 0) lv_obj_set_height(btn, h);
     lv_obj_set_style_bg_color(btn, bg_color, 0);
     lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(btn, 8, 0);
+    lv_obj_set_style_radius(btn, kButtonRadius, 0);
     lv_obj_set_style_shadow_width(btn, 0, 0);
     lv_obj_set_style_border_width(btn, 1, 0);
     lv_obj_set_style_border_color(btn, col_border(), 0);
-    lv_obj_set_style_pad_hor(btn, 14, 0);
+    lv_obj_set_style_pad_hor(btn, pad_hor, 0);
     lv_obj_set_style_pad_ver(btn, (h > 0) ? 0 : 8, 0);
-    lv_obj_set_style_pad_column(btn, 8, 0);
+    lv_obj_set_style_pad_column(btn, pad_col, 0);
     lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
@@ -130,32 +290,7 @@ inline lv_obj_t* make_nav_button(
     const char* icon_utf8,
     const char* text
 ) {
-    lv_obj_t* btn = lv_button_create(parent);
-    lv_obj_set_height(btn, 48);
-    lv_obj_set_width(btn, LV_SIZE_CONTENT);
-    lv_obj_set_style_bg_color(btn, col_btn(), 0);
-    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(btn, 8, 0);
-    lv_obj_set_style_shadow_width(btn, 0, 0);
-    lv_obj_set_style_border_width(btn, 1, 0);
-    lv_obj_set_style_border_color(btn, col_border(), 0);
-    lv_obj_set_style_pad_hor(btn, 16, 0);
-    lv_obj_set_style_pad_ver(btn, 10, 0);
-    lv_obj_set_style_pad_column(btn, 10, 0);
-    lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_ROW);
-    lv_obj_set_flex_align(btn, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-
-    lv_obj_t* ico = lv_label_create(btn);
-    lv_label_set_text(ico, icon_utf8);
-    lv_obj_set_style_text_font(ico, &font_feather_22, 0);
-    lv_obj_set_style_text_color(ico, col_text(), 0);
-
-    lv_obj_t* lbl = lv_label_create(btn);
-    lv_label_set_text(lbl, text);
-    lv_obj_set_style_text_font(lbl, &font_inter_18, 0);
-    lv_obj_set_style_text_color(lbl, col_text(), 0);
-
-    return btn;
+    return make_icon_button(parent, icon_utf8, text, 0, 48, col_btn(), 16, 10);
 }
 
 } // namespace ui::theme
