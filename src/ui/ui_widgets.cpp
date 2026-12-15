@@ -44,6 +44,24 @@ struct VacuumCmdCtx {
     const char* service;
 };
 
+/** @brief Let touches on non-button parts of a card fall through to the card itself.
+ *
+ * LVGL makes every plain container clickable by default, so it captures the press
+ * before the card. Removing CLICKABLE on plain containers (and below) makes the
+ * card the hit target everywhere except on its buttons, so long-press opens the
+ * detail dialog from any non-button area of the card. */
+void passthrough_card_touches(lv_obj_t* parent) {
+    const uint32_t count = lv_obj_get_child_count(parent);
+    for (uint32_t i = 0; i < count; ++i) {
+        lv_obj_t* child = lv_obj_get_child(parent, i);
+        if (lv_obj_check_type(child, &lv_button_class)) continue;
+        if (lv_obj_check_type(child, &lv_obj_class)) {
+            lv_obj_remove_flag(child, LV_OBJ_FLAG_CLICKABLE);
+        }
+        passthrough_card_touches(child);
+    }
+}
+
 /** @brief Create a styled card container wired with a long-press modal opener. */
 lv_obj_t* make_modal_card(
     lv_obj_t* parent,
@@ -230,6 +248,7 @@ LightCardView create_light_card(
     lv_obj_set_style_text_font(state_lbl, &font_inter_18, 0);
     lv_obj_set_style_text_color(state_lbl, theme::col_text_muted(), 0);
 
+    passthrough_card_touches(btn);
     LightCardView view{entity.entity_id, btn, icon_lbl, state_lbl};
     view.sync(entity);
     return view;
@@ -325,6 +344,9 @@ CoverCardView create_cover_card(
         }, LV_EVENT_CLICKED, b_ctx);
     }
 
+    passthrough_card_touches(card);
+    // The mini-window stays tappable and lets long-press bubble to the card.
+    lv_obj_add_flag(win, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_EVENT_BUBBLE));
     CoverCardView view{entity.entity_id, pos_lbl, shutter_fill};
     view.sync(entity);
     return view;
@@ -397,6 +419,7 @@ ThermostatCardView create_thermostat_card(
     add_stepper("-", -0.5f);
     add_stepper("+", +0.5f);
 
+    passthrough_card_touches(card);
     ThermostatCardView view{entity.entity_id, icon_lbl, current_lbl, target_lbl, mode_btn, lv_obj_get_child(mode_btn, 0)};
     view.sync(entity);
     return view;
@@ -442,6 +465,7 @@ AlarmCardView create_alarm_card(
         }, LV_EVENT_CLICKED, ctx);
     }
 
+    passthrough_card_touches(card);
     AlarmCardView view{entity.entity_id, status_lbl};
     view.sync(entity);
     return view;
@@ -484,6 +508,7 @@ TempSensorCardView create_temp_sensor_card(
     lv_obj_set_style_text_font(val, &font_inter_32, 0);
     lv_obj_set_style_text_color(val, theme::col_primary(), 0);
 
+    passthrough_card_touches(card);
     TempSensorCardView view{entity.entity_id, val};
     view.sync(entity);
     return view;
@@ -525,6 +550,7 @@ VacuumCardView create_vacuum_card(
         }, LV_EVENT_CLICKED, ctx);
     }
 
+    passthrough_card_touches(card);
     VacuumCardView view{entity.entity_id, status_lbl};
     view.sync(entity);
     return view;

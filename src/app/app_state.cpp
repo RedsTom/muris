@@ -418,6 +418,10 @@ void AppState::on_entity_history(const std::string& entity_id, const std::vector
             mx = std::max(mx, p.value);
             sum += p.value;
         }
+        // HA sends history newest-first; keep points oldest -> newest so charts show
+        // the most recent value on the right.
+        std::sort(history_.points.begin(), history_.points.end(),
+            [](const HistoryPoint& a, const HistoryPoint& b) { return a.timestamp < b.timestamp; });
         history_.min_val = mn;
         history_.max_val = mx;
         history_.avg_val = static_cast<float>(sum / static_cast<double>(points.size()));

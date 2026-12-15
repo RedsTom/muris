@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../app/app_state.hpp"
+#include "ui_deferred.hpp"
 #include "lvgl.h"
 
 #include <functional>
@@ -66,6 +67,8 @@ private:
     lv_obj_t* rename_overlay_ = nullptr;
     lv_obj_t* rename_ta_ = nullptr;
     std::string rename_entity_id_;
+    Deferred filter_rebuild_;
+    bool pending_reset_scroll_ = false;
 };
 
 } // namespace ui

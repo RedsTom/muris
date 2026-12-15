@@ -153,10 +153,12 @@ void SettingsDevicesTab::open_indoor_sensor_modal() {
         lv_obj_set_style_pad_row(dlg, 14, 0);
 
         lv_obj_t* top = theme::make_row(dlg, 40, LV_FLEX_ALIGN_SPACE_BETWEEN);
+        // Top-align the header so the close button's top matches the title's top.
+        lv_obj_set_flex_align(top, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
         lv_obj_t* hdr = theme::make_card_header(top, icons::kThermometer, i18n::kIndoorSensorCard, theme::col_primary());
         lv_obj_set_width(hdr, LV_SIZE_CONTENT);
 
-        lv_obj_t* btn_close = theme::make_button(top, i18n::kClose, 110, 38, theme::col_btn(), &font_inter_18);
+        lv_obj_t* btn_close = theme::make_close_button(top, 38);
         lv_obj_add_event_cb(btn_close, [](lv_event_t* e) {
             auto* self = static_cast<SettingsDevicesTab*>(lv_event_get_user_data(e));
             lv_obj_add_flag(self->indoor_overlay_, LV_OBJ_FLAG_HIDDEN);
@@ -268,7 +270,8 @@ void SettingsDevicesTab::rebuild_filters() {
             if (tab->active_filter_ == filter) return;
             tab->active_filter_ = filter;
             tab->update_filter_styles();
-            tab->rebuild_list(true);
+            tab->pending_reset_scroll_ = true;
+            tab->filter_rebuild_.schedule([tab] { tab->rebuild_list(tab->pending_reset_scroll_); });
         }, LV_EVENT_CLICKED, ctx);
         filter_pills_.emplace_back(d.filter, pill);
     }
@@ -439,10 +442,8 @@ void SettingsDevicesTab::open_rename_modal(const std::string& entity_id, const s
         lv_obj_set_flex_flow(dlg, LV_FLEX_FLOW_COLUMN);
         lv_obj_set_style_pad_row(dlg, 14, 0);
 
-        lv_obj_t* title = lv_label_create(dlg);
-        lv_label_set_text(title, i18n::kRenameTitle);
-        lv_obj_set_style_text_font(title, &font_inter_24, 0);
-        lv_obj_set_style_text_color(title, theme::col_text(), 0);
+        lv_obj_t* title = theme::make_card_header(dlg, icons::kSliders, i18n::kRenameTitle, theme::col_primary());
+        lv_obj_set_width(title, LV_SIZE_CONTENT);
 
         rename_ta_ = lv_textarea_create(dlg);
         lv_obj_set_width(rename_ta_, LV_PCT(100));
@@ -456,7 +457,7 @@ void SettingsDevicesTab::open_rename_modal(const std::string& entity_id, const s
         lv_obj_t* row = theme::make_row(dlg, 48, LV_FLEX_ALIGN_START);
         lv_obj_set_style_pad_column(row, 10, 0);
 
-        lv_obj_t* btn_rst = theme::make_button(row, i18n::kDefault, 0, 46, theme::col_surface_alt(), &font_inter_18);
+        lv_obj_t* btn_rst = theme::make_icon_button(row, icons::kRefresh, i18n::kDefault, 0, 46, theme::col_surface_alt());
         lv_obj_set_flex_grow(btn_rst, 1);
         lv_obj_add_event_cb(btn_rst, [](lv_event_t* e) {
             auto* self = static_cast<SettingsDevicesTab*>(lv_event_get_user_data(e));

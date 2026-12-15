@@ -146,8 +146,12 @@ private:
 #else
             localtime_r(&ts, &tmv);
 #endif
-            char tb[8];
-            std::snprintf(tb, sizeof(tb), "%02dh", tmv.tm_hour);
+            char tb[16];
+            if (i == 4) {
+                std::snprintf(tb, sizeof(tb), "%s", i18n::kHistoryNow);
+            } else {
+                std::snprintf(tb, sizeof(tb), "%02dh", tmv.tm_hour);
+            }
             lv_obj_t* l = lv_label_create(axis);
             lv_label_set_text(l, tb);
             lv_obj_set_style_text_font(l, &font_inter_18, 0);
