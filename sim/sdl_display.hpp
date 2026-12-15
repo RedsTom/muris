@@ -19,7 +19,7 @@ public:
     SdlDisplay(const SdlDisplay&) = delete;
     SdlDisplay& operator=(const SdlDisplay&) = delete;
 
-    [[nodiscard]] bool is_valid() const { return window_ != nullptr; }
+    [[nodiscard]] bool is_valid() const { return window_ != nullptr && renderer_ != nullptr && texture_ != nullptr; }
 
     /** @brief Process SDL events; returns false when window close is requested. */
     bool poll_events();

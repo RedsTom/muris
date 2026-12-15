@@ -28,6 +28,10 @@ SdlDisplay::SdlDisplay(int width, int height, const char* title) {
     if (!renderer_) {
         renderer_ = SDL_CreateRenderer(window_, -1, SDL_RENDERER_SOFTWARE);
     }
+    if (!renderer_) {
+        std::fprintf(stderr, "SDL_CreateRenderer failed: %s\n", SDL_GetError());
+        return;
+    }
 
     texture_ = SDL_CreateTexture(
         renderer_,
@@ -36,6 +40,10 @@ SdlDisplay::SdlDisplay(int width, int height, const char* title) {
         width,
         height
     );
+    if (!texture_) {
+        std::fprintf(stderr, "SDL_CreateTexture failed: %s\n", SDL_GetError());
+        return;
+    }
 
     lv_init();
     lv_display_t* disp = lv_display_create(width, height);
