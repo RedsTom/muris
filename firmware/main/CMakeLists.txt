@@ -1,48 +1,150 @@
-idf_component_register(
-    SRCS
-        "main.cpp"
-        "ha_client_esp.cpp"
-        "wifi_manager_esp.cpp"
-        "backlight_esp.cpp"
-        "../../src/app/app_state.cpp"
-        "../../src/app/settings_store.cpp"
-        "../../src/ui/ui_widgets.cpp"
-        "../../src/ui/ui_device_modal.cpp"
-        "../../src/ui/ui_lockscreen.cpp"
-        "../../src/ui/ui_settings.cpp"
-        "../../src/ui/ui_weather.cpp"
-        "../../src/ui/ui_energy.cpp"
-        "../../src/ui/ui_dashboard.cpp"
-        "../../src/ui/assets/ui_images.c"
-        "../../src/ui/assets/font_feather_22.c"
-        "../../src/ui/assets/font_feather_44.c"
-        "../../src/ui/assets/font_outfit_18.c"
-        "../../src/ui/assets/font_outfit_24.c"
-        "../../src/ui/assets/font_outfit_32.c"
-        "../../src/ui/assets/font_outfit_48.c"
-        "../../src/ui/assets/font_outfit_128.c"
-    INCLUDE_DIRS
-        "."
-        "../../src"
-    REQUIRES
-        json
-        esp_lcd
-        driver
-        mbedtls
-)
-set_source_files_properties(
-    "main.cpp"
-    "ha_client_esp.cpp"
+set(APP_SRCS
     "../../src/app/app_state.cpp"
-    "../../src/ui/ui_widgets.cpp"
-    "../../src/ui/ui_device_modal.cpp"
-    "../../src/ui/ui_weather.cpp"
-    "../../src/ui/ui_energy.cpp"
-    "../../src/ui/ui_dashboard.cpp"
-    PROPERTIES COMPILE_FLAGS "-std=gnu++17"
+    "../../src/app/device_cache.cpp"
+    "../../src/app/energy_manager.cpp"
+    "../../src/app/ha_entity_parser.cpp"
+    "../../src/app/ha_ws_protocol.cpp"
+    "../../src/app/settings_store.cpp"
+    "../../src/app/weather_manager.cpp"
 )
-if(DEFINED MURIS_LANG AND MURIS_LANG STREQUAL "en")
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE MURIS_LANG_EN)
+
+set(UI_SRCS
+    "../../src/ui/ui_control_panel.cpp"
+    "../../src/ui/ui_dashboard.cpp"
+    "../../src/ui/ui_device_modal.cpp"
+    "../../src/ui/ui_drawer_layout.cpp"
+    "../../src/ui/ui_energy.cpp"
+    "../../src/ui/ui_keyboard.cpp"
+    "../../src/ui/ui_lockscreen.cpp"
+    "../../src/ui/ui_modal_alarm_vacuum.cpp"
+    "../../src/ui/ui_modal_climate.cpp"
+    "../../src/ui/ui_modal_history.cpp"
+    "../../src/ui/ui_modal_light_cover.cpp"
+    "../../src/ui/ui_settings.cpp"
+    "../../src/ui/ui_settings_devices.cpp"
+    "../../src/ui/ui_settings_display.cpp"
+    "../../src/ui/ui_settings_general.cpp"
+    "../../src/ui/ui_settings_security.cpp"
+    "../../src/ui/ui_settings_wifi.cpp"
+    "../../src/ui/ui_temperatures.cpp"
+    "../../src/ui/ui_weather.cpp"
+    "../../src/ui/ui_widgets.cpp"
+)
+
+set(ASSET_SRCS
+    "../../src/ui/assets/font_feather_22.c"
+    "../../src/ui/assets/font_feather_44.c"
+    "../../src/ui/assets/font_outfit_18.c"
+    "../../src/ui/assets/font_outfit_24.c"
+    "../../src/ui/assets/font_outfit_32.c"
+    "../../src/ui/assets/font_outfit_48.c"
+    "../../src/ui/assets/font_outfit_128.c"
+    "../../src/ui/assets/ui_images.c"
+)
+
+set(FW_SRCS
+    "main.cpp"
+    "display_bsp.cpp"
+    "backlight_esp.cpp"
+    "settings_store_nvs.cpp"
+    "wifi_manager_esp.cpp"
+    "ha_client_esp.cpp"
+)
+
+set(FW_C_SRCS
+    "jd9365_guition_cmds.c"
+)
+
+idf_component_register(
+    SRCS ${FW_SRCS} ${FW_C_SRCS} ${APP_SRCS} ${UI_SRCS} ${ASSET_SRCS}
+    INCLUDE_DIRS "." "../../src" "${CMAKE_CURRENT_BINARY_DIR}"
+    REQUIRES
+        esp_driver_gpio
+        esp_driver_i2c
+        esp_driver_ledc
+        esp_event
+        esp_hw_support
+        esp_lcd
+        esp_netif
+        esp_wifi
+        lwip
+        nvs_flash
+        spiffs
+        espressif__cjson
+        espressif__esp_lcd_jd9365
+        espressif__esp_lcd_touch
+        guition__esp_lcd_touch_gsl3680
+        espressif__esp_lvgl_port
+        espressif__esp_websocket_client
+        espressif__esp_hosted
+        espressif__esp_wifi_remote
+        lvgl__lvgl
+)
+
+if(CONFIG_MURIS_LANG_EN)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MURIS_LANG_EN=1)
 else()
-    target_compile_definitions(${COMPONENT_LIB} PRIVATE MURIS_LANG_FR)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE MURIS_LANG_FR=1)
 endif()
+
+set_source_files_properties(
+    ${FW_SRCS} ${APP_SRCS} ${UI_SRCS}
+    PROPERTIES COMPILE_OPTIONS "-std=gnu++17"
+)
+
+# Bake optional root .env Home Assistant credentials into a build-dir-only header
+set(MURIS_DOTENV_PATH "${CMAKE_CURRENT_LIST_DIR}/../../.env")
+set(MURIS_ENV_HA_URL "")
+set(MURIS_ENV_HA_TOKEN "")
+set(MURIS_ENV_HA_WEATHER_ENTITY "")
+set(MURIS_ENV_HA_ENERGY_ELEC "")
+set(MURIS_ENV_HA_ENERGY_WATER "")
+
+if(EXISTS "${MURIS_DOTENV_PATH}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MURIS_DOTENV_PATH}")
+    file(STRINGS "${MURIS_DOTENV_PATH}" MURIS_ENV_LINES ENCODING UTF-8)
+    foreach(line ${MURIS_ENV_LINES})
+        string(STRIP "${line}" trimmed)
+        if(trimmed STREQUAL "" OR trimmed MATCHES "^#")
+            continue()
+        endif()
+        if(trimmed MATCHES "^([A-Za-z0-9_]+)=(.*)$")
+            set(k "${CMAKE_MATCH_1}")
+            set(v "${CMAKE_MATCH_2}")
+            string(STRIP "${v}" v)
+            string(REGEX REPLACE "^\"(.*)\"$" "\\1" v "${v}")
+            string(REGEX REPLACE "^'(.*)'$" "\\1" v "${v}")
+            string(REPLACE "\\" "\\\\" v "${v}")
+            string(REPLACE "\"" "\\\"" v "${v}")
+            if(k STREQUAL "HA_URL")
+                set(MURIS_ENV_HA_URL "${v}")
+            elseif(k STREQUAL "HA_TOKEN")
+                set(MURIS_ENV_HA_TOKEN "${v}")
+            elseif(k STREQUAL "HA_WEATHER_ENTITY")
+                set(MURIS_ENV_HA_WEATHER_ENTITY "${v}")
+            elseif(k STREQUAL "HA_ENERGY_ELEC_ENTITY")
+                set(MURIS_ENV_HA_ENERGY_ELEC "${v}")
+            elseif(k STREQUAL "HA_ENERGY_WATER_ENTITY")
+                set(MURIS_ENV_HA_ENERGY_WATER "${v}")
+            endif()
+        endif()
+    endforeach()
+endif()
+
+set(MURIS_ENV_HA_LOCKED 0)
+if(NOT MURIS_ENV_HA_URL STREQUAL "" AND NOT MURIS_ENV_HA_TOKEN STREQUAL ""
+   AND NOT MURIS_ENV_HA_TOKEN STREQUAL "REMPLACER_PAR_VOTRE_TOKEN_LONGUE_DUREE"
+   AND NOT MURIS_ENV_HA_TOKEN STREQUAL "your_long_lived_access_token")
+    set(MURIS_ENV_HA_LOCKED 1)
+    message(STATUS "Muris: baking Home Assistant credentials from .env (HA config locked in Settings)")
+endif()
+
+file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/muris_build_env.h"
+"#pragma once\n"
+"#define MURIS_ENV_HA_LOCKED ${MURIS_ENV_HA_LOCKED}\n"
+"#define MURIS_ENV_HA_URL \"${MURIS_ENV_HA_URL}\"\n"
+"#define MURIS_ENV_HA_TOKEN \"${MURIS_ENV_HA_TOKEN}\"\n"
+"#define MURIS_ENV_HA_WEATHER_ENTITY \"${MURIS_ENV_HA_WEATHER_ENTITY}\"\n"
+"#define MURIS_ENV_HA_ENERGY_ELEC \"${MURIS_ENV_HA_ENERGY_ELEC}\"\n"
+"#define MURIS_ENV_HA_ENERGY_WATER \"${MURIS_ENV_HA_ENERGY_WATER}\"\n"
+)

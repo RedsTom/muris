@@ -1,8 +1,10 @@
 dependencies:
-  idf:
-    version: ">=6.1.1"
-  lvgl/lvgl: "^9.2.0"
+  idf: ">=6.1"
+  espressif/cjson: "*"
   espressif/esp_lcd_jd9365: "*"
   guition/esp_lcd_touch_gsl3680: "*"
-  espressif/esp_hosted: "*"
+  espressif/esp_lvgl_port: "^2.7.0"
+  lvgl/lvgl: "~9.2.2"
   espressif/esp_websocket_client: "*"
+  espressif/esp_wifi_remote: "*"
+  espressif/esp_hosted: "*"

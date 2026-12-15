@@ -1,0 +1,50 @@
+menu "Muris Dashboard Configuration"
+
+    choice MURIS_LANG
+        prompt "UI Language"
+        default MURIS_LANG_FR
+        help
+            Compile-time language for the Muris interface.
+
+        config MURIS_LANG_FR
+            bool "French (FR)"
+
+        config MURIS_LANG_EN
+            bool "English (EN)"
+    endchoice
+
+    choice MURIS_LCD_VARIANT
+        prompt "JC8012P4A1C LCD Panel Revision"
+        default MURIS_LCD_V2
+        help
+            Select the Guition JC8012P4A1C physical LCD revision (matching
+            guition/guition_boards v0.3.0 init table and DPI timings).
+
+        config MURIS_LCD_V2
+            bool "LCD V2 (70 MHz, default for rev3 boards)"
+
+        config MURIS_LCD_V1
+            bool "LCD V1 (60 MHz, early boards)"
+    endchoice
+
+    choice MURIS_DISPLAY_ROTATION
+        prompt "Landscape Display Rotation"
+        default MURIS_ROTATION_270
+        help
+            Rotation applied to the native 800x1280 portrait JD9365 panel
+            to display the 1280x800 landscape UI (hardware-accelerated via PPA).
+
+        config MURIS_ROTATION_90
+            bool "90 degrees (Landscape)"
+
+        config MURIS_ROTATION_270
+            bool "270 degrees (Landscape inverted)"
+    endchoice
+
+    config MURIS_TIMEZONE
+        string "POSIX Timezone string"
+        default "CET-1CEST,M3.5.0,M10.5.0/3"
+        help
+            POSIX TZ string used after SNTP synchronization.
+
+endmenu
