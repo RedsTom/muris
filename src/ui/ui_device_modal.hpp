@@ -1,68 +1,81 @@
 #pragma once
 
 #include "../app/app_state.hpp"
+#include "ui_modal_body.hpp"
+
 #include <lvgl.h>
+#include <memory>
 #include <string>
-#include <vector>
 
 namespace ui {
 
 /**
  * @brief Fullscreen modal overlay for detailed per-device controls and alarm PIN entry.
  *
- * Triggered by long-press on device cards (lights, covers, thermostats) or when
- * disarming an alarm panel. Absorbs background clicks and closes on backdrop tap.
+ * Triggered by long-press on device cards (lights, covers, thermostats, vacuums)
+ * or when disarming an alarm panel. Callers opening from LV_EVENT_LONG_PRESSED
+ * must call `lv_indev_wait_release(lv_indev_active())` first so the release does
+ * not immediately close the backdrop.
  */
 class DeviceDetailModal {
 public:
     DeviceDetailModal(lv_obj_t* parent, app::AppState& state);
 
+    /** @brief Open detail modal for a light or switch entity. */
     void open_light(const std::string& entity_id);
+
+    /** @brief Open detail modal for a cover/shutter entity. */
     void open_cover(const std::string& entity_id);
+
+    /** @brief Open detail modal for a climate/thermostat entity. */
     void open_climate(const std::string& entity_id);
+
+    /** @brief Open numeric PIN pad modal to disarm an alarm panel. */
     void open_alarm_pin(const std::string& entity_id);
+
+    /**
+     * @brief Open a generic numeric PIN pad modal (for locks, settings PIN, etc.).
+     * @param on_submit Return true to accept and close, false to show an error and retry.
+     */
+    void open_pin_prompt(
+        const char* icon,
+        lv_color_t icon_color,
+        const std::string& title,
+        const std::string& subtitle,
+        std::function<bool(const std::string&)> on_submit
+    );
+
+    /** @brief Open detail modal for a robot vacuum (actions + room cleaning). */
     void open_vacuum(const std::string& entity_id);
 
+    /** @brief Open 24h sensor history chart modal for a temperature/humidity sensor. */
+    void open_history(const std::string& entity_id);
+
+    /** @brief Hide the modal and release its active body. */
     void close();
+
+    /** @brief Refresh the active modal body from AppState. */
     void sync();
 
     [[nodiscard]] bool is_open() const;
 
 private:
-    enum class Mode { None, Light, Cover, Climate, AlarmPin, Vacuum };
-
-    void begin_open(Mode mode, const std::string& entity_id, const char* icon,
-                    const std::string& title, const std::string& subtitle);
-    void build_light_body();
-    void build_cover_body();
-    void build_climate_body();
-    void build_alarm_pin_body();
-    void build_vacuum_body();
-    void update_pin_display();
+    void begin_open(const char* icon, lv_color_t icon_color,
+                    const std::string& title, const std::string& subtitle,
+                    const std::string& fav_entity_id = {});
+    void update_fav_button();
 
     app::AppState& state_;
-    Mode mode_ = Mode::None;
-    std::string entity_id_;
-    std::string pin_code_;
-    std::vector<std::string> selected_rooms_;
+    std::unique_ptr<IDeviceModalBody> active_body_;
+    std::string fav_entity_id_;
 
     lv_obj_t* overlay_ = nullptr;
     lv_obj_t* dialog_ = nullptr;
     lv_obj_t* icon_lbl_ = nullptr;
     lv_obj_t* title_lbl_ = nullptr;
     lv_obj_t* subtitle_lbl_ = nullptr;
+    lv_obj_t* fav_btn_ = nullptr;
     lv_obj_t* body_ = nullptr;
-
-    // Live-synced sub-widgets (reset on every rebuild)
-    lv_obj_t* primary_val_lbl_ = nullptr;
-    lv_obj_t* secondary_val_lbl_ = nullptr;
-    lv_obj_t* slider_ = nullptr;
-    lv_obj_t* toggle_btn_ = nullptr;
-    lv_obj_t* toggle_lbl_ = nullptr;
-    lv_obj_t* pin_lbl_ = nullptr;
-    std::vector<std::pair<std::string, lv_obj_t*>> climate_hvac_btns_;
-    std::vector<std::pair<std::string, lv_obj_t*>> climate_preset_btns_;
-    bool slider_dragging_ = false;
 };
 
 } // namespace ui
