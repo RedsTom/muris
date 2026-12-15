@@ -3,6 +3,7 @@
 #include "../src/platform/wifi_manager.h"
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -11,30 +12,41 @@ namespace sim {
 
 /**
  * @brief Windows Wi-Fi scanner using `netsh wlan show networks` in a worker thread.
+ *
+ * Uses a shared state object so any in-flight scan thread remains memory-safe
+ * even if WinWifiManager is destroyed before `netsh` exits.
  */
 class WinWifiManager final : public platform::IWifiManager {
 public:
-    WinWifiManager() = default;
+    WinWifiManager();
     ~WinWifiManager() override = default;
 
     void set_callbacks(ScanCallback on_scan, StatusCallback on_status) override;
+    void set_ip_callback(IpCallback cb) override;
     bool start_scan() override;
     bool connect(const std::string& ssid, const std::string& password) override;
     void poll() override;
 
 private:
+    struct SharedState {
+        std::atomic<bool> scanning{false};
+        std::mutex mtx;
+        bool has_scan_result = false;
+        std::vector<platform::WifiNetwork> pending_networks;
+        std::string pending_scan_status;
+
+        bool has_conn_result = false;
+        bool pending_connected = false;
+        std::string pending_conn_msg;
+
+        bool has_ip_result = false;
+        std::string pending_ip;
+    };
+
     ScanCallback on_scan_;
     StatusCallback on_status_;
-
-    std::atomic<bool> scanning_{false};
-    std::mutex mtx_;
-    bool has_scan_result_ = false;
-    std::vector<platform::WifiNetwork> pending_networks_;
-    std::string pending_scan_status_;
-
-    bool has_conn_result_ = false;
-    bool pending_connected_ = false;
-    std::string pending_conn_msg_;
+    IpCallback on_ip_;
+    std::shared_ptr<SharedState> state_;
 };
 
 } // namespace sim

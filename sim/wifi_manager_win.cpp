@@ -1,5 +1,8 @@
 #include "wifi_manager_win.hpp"
 
+#include "app/i18n.hpp"
+#include "app/json_helpers.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <sstream>
@@ -8,13 +11,6 @@
 
 namespace sim {
 namespace {
-
-std::string trim(std::string s) {
-    while (!s.empty() && (s.back() == '\r' || s.back() == '\n' || s.back() == ' ' || s.back() == '\t')) s.pop_back();
-    std::size_t i = 0;
-    while (i < s.size() && (s[i] == ' ' || s[i] == '\t')) ++i;
-    return s.substr(i);
-}
 
 std::vector<platform::WifiNetwork> parse_netsh_output(const std::string& raw) {
     std::unordered_map<std::string, platform::WifiNetwork> by_ssid;
@@ -32,16 +28,16 @@ std::vector<platform::WifiNetwork> parse_netsh_output(const std::string& raw) {
     };
 
     while (std::getline(iss, line)) {
-        line = trim(line);
+        line = app::util::trim_ws(line);
         if (line.rfind("SSID ", 0) == 0) {
             commit();
             const auto colon = line.find(':');
-            if (colon != std::string::npos) cur.ssid = trim(line.substr(colon + 1));
+            if (colon != std::string::npos) cur.ssid = app::util::trim_ws(line.substr(colon + 1));
         } else if (line.find("Authentification") != std::string::npos ||
                    line.find("Authentication") != std::string::npos) {
             const auto colon = line.find(':');
             if (colon != std::string::npos) {
-                const std::string auth = trim(line.substr(colon + 1));
+                const std::string auth = app::util::trim_ws(line.substr(colon + 1));
                 cur.secured = (auth.find("Open") == std::string::npos &&
                                auth.find("Ouvert") == std::string::npos &&
                                auth.find("Ouvrir") == std::string::npos);
@@ -50,7 +46,7 @@ std::vector<platform::WifiNetwork> parse_netsh_output(const std::string& raw) {
                    line.find("Encryption") != std::string::npos) {
             const auto colon = line.find(':');
             if (colon != std::string::npos) {
-                const std::string enc = trim(line.substr(colon + 1));
+                const std::string enc = app::util::trim_ws(line.substr(colon + 1));
                 if (enc.find("Aucun") != std::string::npos || enc.find("None") != std::string::npos) {
                     cur.secured = false;
                 }
@@ -58,7 +54,7 @@ std::vector<platform::WifiNetwork> parse_netsh_output(const std::string& raw) {
         } else if (line.find("Signal") != std::string::npos) {
             const auto colon = line.find(':');
             if (colon != std::string::npos) {
-                cur.signal_percent = std::clamp(std::atoi(trim(line.substr(colon + 1)).c_str()), 0, 100);
+                cur.signal_percent = std::clamp(std::atoi(app::util::trim_ws(line.substr(colon + 1)).c_str()), 0, 100);
             }
         }
     }
@@ -75,43 +71,53 @@ std::vector<platform::WifiNetwork> parse_netsh_output(const std::string& raw) {
 
 } // namespace
 
+WinWifiManager::WinWifiManager() : state_(std::make_shared<SharedState>()) {}
+
 void WinWifiManager::set_callbacks(ScanCallback on_scan, StatusCallback on_status) {
     on_scan_ = std::move(on_scan);
     on_status_ = std::move(on_status);
 }
 
-bool WinWifiManager::start_scan() {
-    if (scanning_.exchange(true)) return false;
+void WinWifiManager::set_ip_callback(IpCallback cb) {
+    on_ip_ = std::move(cb);
+}
 
-    std::thread([this]() {
+bool WinWifiManager::start_scan() {
+    if (state_->scanning.exchange(true)) return false;
+
+    auto shared = state_;
+    std::thread([shared]() {
         std::string output;
+        bool pipe_ok = false;
         FILE* pipe = _popen("netsh wlan show networks mode=bssid 2>&1", "r");
         if (pipe) {
+            pipe_ok = true;
             char buf[512];
             while (std::fgets(buf, sizeof(buf), pipe)) output += buf;
             _pclose(pipe);
         }
 
-        auto nets = parse_netsh_output(output);
+        auto nets = pipe_ok ? parse_netsh_output(output) : std::vector<platform::WifiNetwork>{};
         std::string status;
-        if (nets.empty()) {
-            status = "Aucun réseau détecté (ou aucune carte Wi-Fi active)";
+        if (!pipe_ok) {
+            status = i18n::kWifiScanError;
+        } else if (nets.empty()) {
+            status = i18n::kWifiScanEmpty;
         } else {
-            char msg[64];
-            std::snprintf(msg, sizeof(msg), "%zu réseau%s détecté%s",
-                          nets.size(),
-                          nets.size() > 1 ? "x" : "",
-                          nets.size() > 1 ? "s" : "");
+            char msg[96];
+            std::snprintf(msg, sizeof(msg),
+                          nets.size() > 1 ? i18n::kWifiScanManyFmt : i18n::kWifiScanOneFmt,
+                          nets.size());
             status = msg;
         }
 
         {
-            std::lock_guard<std::mutex> lk(mtx_);
-            pending_networks_ = std::move(nets);
-            pending_scan_status_ = std::move(status);
-            has_scan_result_ = true;
+            std::lock_guard<std::mutex> lk(shared->mtx);
+            shared->pending_networks = std::move(nets);
+            shared->pending_scan_status = std::move(status);
+            shared->has_scan_result = true;
         }
-        scanning_.store(false);
+        shared->scanning.store(false);
     }).detach();
 
     return true;
@@ -119,12 +125,48 @@ bool WinWifiManager::start_scan() {
 
 bool WinWifiManager::connect(const std::string& ssid, const std::string& password) {
     (void)password;
-    std::lock_guard<std::mutex> lk(mtx_);
-    pending_connected_ = !ssid.empty();
-    pending_conn_msg_ = ssid.empty()
-        ? "Veuillez saisir un nom de réseau."
-        : "Réseau \"" + ssid + "\" enregistré (connexion gérée sur l'écran mural).";
-    has_conn_result_ = true;
+    std::lock_guard<std::mutex> lk(state_->mtx);
+    state_->pending_connected = !ssid.empty();
+    if (ssid.empty()) {
+        state_->pending_conn_msg = i18n::kWifiEnterSsid;
+    } else {
+        char buf[192];
+        std::snprintf(buf, sizeof(buf), i18n::kWifiSavedDetailFmt, ssid.c_str());
+        state_->pending_conn_msg = buf;
+        // best-effort: try to read IPv4 via ipconfig (not SSID-specific on Windows in simple form)
+        std::string ip_out;
+        FILE* pipe = _popen("ipconfig 2>&1", "r");
+        if (pipe) {
+            char line[512];
+            bool in_wifi = false;
+            while (std::fgets(line, sizeof(line), pipe)) {
+                std::string s = app::util::trim_ws(line);
+                if (s.find("Wireless") != std::string::npos || s.find("Wi-Fi") != std::string::npos || s.find("WiFi") != std::string::npos) {
+                    in_wifi = true;
+                } else if (!s.empty() && s.find(':') == std::string::npos && s.find("adapter") == std::string::npos && s.find("Adaptateur") == std::string::npos) {
+                    // heuristic reset
+                }
+                if (s.find("IPv4") != std::string::npos || s.find("IP Address") != std::string::npos || s.find("Adresse IPv4") != std::string::npos) {
+                    auto pos = s.find(':');
+                    if (pos != std::string::npos) {
+                        ip_out = app::util::trim_ws(s.substr(pos + 1));
+                        // strip (Preferred)
+                        auto par = ip_out.find('(');
+                        if (par != std::string::npos) ip_out = app::util::trim_ws(ip_out.substr(0, par));
+                    }
+                }
+            }
+            _pclose(pipe);
+        }
+        if (!ip_out.empty()) {
+            state_->pending_ip = ip_out;
+            state_->has_ip_result = true;
+        } else {
+            state_->pending_ip.clear();
+            state_->has_ip_result = true; // still report empty so UI can clear
+        }
+    }
+    state_->has_conn_result = true;
     return !ssid.empty();
 }
 
@@ -137,24 +179,33 @@ void WinWifiManager::poll() {
     bool connected = false;
     std::string conn_msg;
 
+    bool do_ip = false;
+    std::string ip;
+
     {
-        std::lock_guard<std::mutex> lk(mtx_);
-        if (has_scan_result_) {
+        std::lock_guard<std::mutex> lk(state_->mtx);
+        if (state_->has_scan_result) {
             do_scan = true;
-            nets = std::move(pending_networks_);
-            scan_status = std::move(pending_scan_status_);
-            has_scan_result_ = false;
+            nets = std::move(state_->pending_networks);
+            scan_status = std::move(state_->pending_scan_status);
+            state_->has_scan_result = false;
         }
-        if (has_conn_result_) {
+        if (state_->has_conn_result) {
             do_conn = true;
-            connected = pending_connected_;
-            conn_msg = std::move(pending_conn_msg_);
-            has_conn_result_ = false;
+            connected = state_->pending_connected;
+            conn_msg = std::move(state_->pending_conn_msg);
+            state_->has_conn_result = false;
+        }
+        if (state_->has_ip_result) {
+            do_ip = true;
+            ip = std::move(state_->pending_ip);
+            state_->has_ip_result = false;
         }
     }
 
     if (do_scan && on_scan_) on_scan_(nets, scan_status);
     if (do_conn && on_status_) on_status_(connected, conn_msg);
+    if (do_ip && on_ip_) on_ip_(ip);
 }
 
 } // namespace sim
