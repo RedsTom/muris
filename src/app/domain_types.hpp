@@ -1,11 +1,15 @@
 #pragma once
 
+#include "i18n.hpp"
+
 #include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 
 namespace app {
 
+/** @brief Sentinel area_id assigned to entities not linked to any Home Assistant area. */
 inline constexpr const char* kUnassignedAreaId = "__unassigned__";
 
 /**
@@ -18,11 +22,13 @@ enum class CoverCommand {
     SetPosition
 };
 
+/** @brief Area (room) metadata resolved from Home Assistant registries. */
 struct AreaInfo {
     std::string area_id;
     std::string name;
 };
 
+/** @brief Light or switch entity state. */
 struct LightEntity {
     std::string entity_id;
     std::string name;
@@ -31,16 +37,26 @@ struct LightEntity {
     bool is_on = false;
     bool supports_brightness = false;
     int brightness_pct = 100; ///< 0..100
+    bool supports_color_temp = false;
+    int color_temp_kelvin = 3500;
+    int min_kelvin = 2200;
+    int max_kelvin = 6500;
+    bool supports_rgb = false;
+    uint8_t rgb_r = 255;
+    uint8_t rgb_g = 255;
+    uint8_t rgb_b = 255;
 };
 
+/** @brief Cover / shutter entity state. */
 struct CoverEntity {
     std::string entity_id;
     std::string name;
     std::string area_id = kUnassignedAreaId;
-    int position = 100;
+    int position = 100; ///< 0 (closed) .. 100 (open)
     std::string state = "open";
 };
 
+/** @brief Climate / thermostat entity state. */
 struct ClimateEntity {
     std::string entity_id;
     std::string name;
@@ -55,6 +71,7 @@ struct ClimateEntity {
     std::vector<std::string> preset_modes;
 };
 
+/** @brief Alarm control panel entity state. */
 struct AlarmEntity {
     std::string entity_id;
     std::string name;
@@ -62,6 +79,7 @@ struct AlarmEntity {
     std::string state = "disarmed";
 };
 
+/** @brief Robot vacuum entity state. */
 struct VacuumEntity {
     std::string entity_id;
     std::string name;
@@ -70,11 +88,63 @@ struct VacuumEntity {
     int battery_level = -1; ///< 0..100 or -1 if unknown
 };
 
+/** @brief Smart lock entity state (lock.*). */
+struct LockEntity {
+    std::string entity_id;
+    std::string name;
+    std::string area_id = kUnassignedAreaId;
+    std::string state = "locked"; ///< "locked", "unlocked", "locking", "unlocking", "jammed"
+};
+
+/** @brief Door, window, motion, or safety binary sensor state (binary_sensor.*). */
+struct BinarySensorEntity {
+    std::string entity_id;
+    std::string name;
+    std::string area_id = kUnassignedAreaId;
+    std::string device_class; ///< "door", "window", "garage_door", "opening", "motion", "occupancy", "smoke", "moisture", "gas"
+    bool is_on = false;
+};
+
+/** @brief Calendar entity discovered from Home Assistant (calendar.*). */
+struct CalendarEntity {
+    std::string entity_id;
+    std::string name;
+};
+
+/** @brief Single upcoming calendar event. */
+struct CalendarEvent {
+    std::string calendar_id;
+    std::string calendar_name;
+    std::string summary;
+    std::string start;    ///< ISO date (YYYY-MM-DD) or datetime (YYYY-MM-DDTHH:MM:SS...)
+    std::string end;
+    std::string location;
+    bool all_day = false;
+};
+
+/** @brief Single numeric data point in a 24h sensor history series. */
+struct HistoryPoint {
+    int64_t timestamp = 0; ///< Unix epoch seconds
+    float value = 0.0f;
+};
+
+/** @brief 24-hour sensor history state for the History detail modal. */
+struct SensorHistory {
+    std::string entity_id;
+    bool loading = false;
+    std::vector<HistoryPoint> points;
+    float min_val = 0.0f;
+    float max_val = 0.0f;
+    float avg_val = 0.0f;
+};
+
+/** @brief Classification for environmental sensor cards. */
 enum class SensorKind {
     Temperature = 0,
     Humidity
 };
 
+/** @brief Temperature or humidity sensor entity state. */
 struct TempSensorEntity {
     std::string entity_id;
     std::string name;
@@ -84,6 +154,15 @@ struct TempSensorEntity {
     SensorKind kind = SensorKind::Temperature;
 };
 
+/** @brief Cached metadata for any Home Assistant sensor (used for energy tariffs & meter names). */
+struct KnownSensor {
+    std::string name;
+    std::string unit;
+    float value = 0.0f;
+    bool valid = false;
+};
+
+/** @brief Normalized weather condition buckets mapped to UI icons and ambiances. */
 enum class WeatherCondition {
     Sunny = 0,
     PartlyCloudy,
@@ -92,10 +171,11 @@ enum class WeatherCondition {
     Snowy
 };
 
+/** @brief Single daily or hourly weather forecast entry. */
 struct WeatherForecastItem {
     std::string datetime;
     WeatherCondition condition = WeatherCondition::Sunny;
-    std::string label = "Ensoleillé";
+    std::string label = i18n::kWeatherSunny;
     float temp = 0.0f;
     bool has_temp = false;
     float temp_low = 0.0f;
@@ -112,12 +192,13 @@ struct WeatherForecastItem {
     bool has_humidity = false;
 };
 
+/** @brief Current weather state and extended forecast data. */
 struct WeatherEntity {
     bool available = false;
     std::string entity_id;
     std::string friendly_name;
     WeatherCondition condition = WeatherCondition::Sunny;
-    std::string label = "Ensoleillé";
+    std::string label = i18n::kWeatherSunny;
     float temp_current = 21.0f;
     float temp_low = 19.0f;
     float temp_high = 24.0f;
@@ -157,16 +238,18 @@ struct WeatherEntity {
     }
 };
 
+/** @brief Utility meter category for the Energy dashboard. */
 enum class EnergyKind {
     Electricity = 0,
     Water
 };
 
+/** @brief Energy or water meter with optional 24-hour breakdown and daily cost. */
 struct EnergySensorEntity {
     std::string entity_id;
     std::string cost_stat_id;
     std::string price_entity;
-    double fixed_price = -1.0;
+    double fixed_price = -1.0; ///< Negative sentinel means no fixed tariff configured.
     std::string name;
     EnergyKind kind = EnergyKind::Electricity;
     std::string unit = "kWh";
@@ -178,10 +261,11 @@ struct EnergySensorEntity {
     std::array<float, 24> hourly{};
 };
 
+/** @brief Aggregate state for the Energy page. */
 struct EnergyState {
     bool available = false;
     bool loading = false;
-    int day_offset = 0;
+    int day_offset = 0; ///< 0 = today, -1 = yesterday, always <= 0
     std::vector<EnergySensorEntity> electricity;
     std::vector<EnergySensorEntity> water;
 };
