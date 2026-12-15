@@ -1,11 +1,17 @@
 #pragma once
 
 #include "../platform/ha_client.h"
+#include "device_cache.hpp"
 #include "domain_types.hpp"
+#include "energy_manager.hpp"
+#include "i18n.hpp"
 #include "settings_store.hpp"
+#include "weather_manager.hpp"
 
+#include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace app {
@@ -13,20 +19,31 @@ namespace app {
 /**
  * @brief Dynamic application state store and Home Assistant service dispatcher.
  *
+ * Single-threaded contract: all methods must be invoked on the main/UI thread
+ * (callbacks from IHaClient are dispatched inside poll()).
+ *
  * Discovers entities and areas dynamically from Home Assistant without any
  * hardcoded entity IDs or room names. Separates structural changes
- * (new entities/areas) from value updates so the UI only rebuilds when needed.
+ * (new entities/areas) from value updates via dirty flags so the UI only
+ * rebuilds what changed.
  */
 class AppState {
 public:
-    explicit AppState(ha::IHaClient& client);
+    /** @brief Construct with an optional custom settings store (defaults to local JSON store). */
+    explicit AppState(
+        ha::IHaClient& client,
+        ISettingsStore* store = nullptr,
+        IDeviceCacheStore* cache_store = nullptr
+    );
 
+    /* Home Assistant ingestion callbacks */
     void on_ha_conn(ha::HaConnState new_state, const std::string& detail);
     void reconnect_ha();
     void on_ha_entity(const ha::HaEntityUpdate& update);
     void on_ha_registry(
         const std::vector<ha::HaAreaInfo>& areas,
-        const std::unordered_map<std::string, std::string>& entity_to_area
+        const std::unordered_map<std::string, std::string>& entity_to_area,
+        const std::unordered_set<std::string>& ha_hidden_entities = {}
     );
     void on_weather_forecast(
         const std::string& entity_id,
@@ -36,21 +53,35 @@ public:
     void on_energy_prefs(const std::vector<ha::HaEnergyMeterDef>& meters);
     void on_energy_stats(int day_offset, const std::vector<ha::HaEnergyDayStat>& stats);
     void shift_energy_day(int delta);
+    void on_calendar_events(const std::vector<ha::HaCalendarEvent>& events);
+    void request_calendar_events();
+    void on_entity_history(const std::string& entity_id, const std::vector<ha::HaHistoryPoint>& points);
+    void request_sensor_history(const std::string& entity_id);
 
+    /* Optimistic device commands (dispatched to HA when connected) */
     void toggle_light(const std::string& entity_id);
     void set_light_brightness(const std::string& entity_id, int percent);
+    void set_light_color_temp(const std::string& entity_id, int kelvin);
+    void set_light_rgb(const std::string& entity_id, uint8_t r, uint8_t g, uint8_t b);
     void turn_off_all_lights();
     void send_cover_command(const std::string& entity_id, CoverCommand cmd, int position = 0);
     void adjust_climate_temp(const std::string& entity_id, float delta);
+    void set_climate_temp(const std::string& entity_id, float target_temp);
     void toggle_climate_mode(const std::string& entity_id);
     void set_climate_hvac_mode(const std::string& entity_id, const std::string& mode);
     void set_climate_preset_mode(const std::string& entity_id, const std::string& preset);
-    void send_alarm_command(const std::string& entity_id, const std::string& service, const std::string& code = "1234");
+    void send_alarm_command(const std::string& entity_id, const std::string& service, const std::string& code = {});
     void send_vacuum_command(const std::string& entity_id, const std::string& service);
     void clean_vacuum_rooms(const std::string& entity_id, const std::vector<std::string>& rooms);
+    void send_lock_command(const std::string& entity_id, bool lock);
 
+    /* User preferences */
+    [[nodiscard]] bool is_ha_hidden(const std::string& entity_id) const;
     [[nodiscard]] bool is_entity_hidden(const std::string& entity_id) const;
     void set_entity_hidden(const std::string& entity_id, bool hidden);
+
+    [[nodiscard]] bool is_favorite(const std::string& entity_id) const;
+    void toggle_favorite(const std::string& entity_id);
 
     [[nodiscard]] std::string custom_name(const std::string& entity_id) const;
     void set_custom_name(const std::string& entity_id, const std::string& name);
@@ -61,20 +92,66 @@ public:
     [[nodiscard]] int brightness() const { return settings_.brightness; }
     void set_brightness(int percent);
 
+    [[nodiscard]] bool night_mode_enabled() const { return settings_.night_mode_enabled; }
+    [[nodiscard]] int night_brightness() const { return settings_.night_brightness; }
+    void set_night_mode(bool enabled, int night_brightness_pct);
+    /** @brief Return effective target brightness (applies night dim between 22:00 and 07:00 if enabled). */
+    [[nodiscard]] uint8_t effective_target_brightness(int local_hour) const;
+
     [[nodiscard]] int sleep_timeout_sec() const { return settings_.sleep_timeout_sec; }
     void set_sleep_timeout_sec(int seconds);
+
+    [[nodiscard]] bool has_settings_pin() const { return !settings_.settings_pin.empty(); }
+    [[nodiscard]] bool verify_settings_pin(const std::string& pin) const { return pin == settings_.settings_pin; }
+    void set_settings_pin(const std::string& pin);
+
+    [[nodiscard]] const std::string& ha_url() const { return settings_.ha_url; }
+    [[nodiscard]] const std::string& ha_token() const { return settings_.ha_token; }
+    [[nodiscard]] const std::string& ha_weather_entity() const { return settings_.ha_weather_entity; }
+    void set_ha_config(const std::string& url, const std::string& token, const std::string& weather_entity);
+    [[nodiscard]] bool is_ha_config_locked() const { return ha_config_locked_; }
+    void set_ha_config_locked(bool locked) { ha_config_locked_ = locked; }
 
     [[nodiscard]] const std::string& wifi_ssid() const { return settings_.wifi_ssid; }
     [[nodiscard]] const std::string& wifi_password() const { return settings_.wifi_password; }
     void set_wifi_credentials(const std::string& ssid, const std::string& password);
+    [[nodiscard]] const std::vector<WifiProfile>& wifi_profiles() const { return settings_.wifi_profiles; }
+    void add_or_update_wifi_profile(const std::string& ssid, const std::string& password);
+    void remove_wifi_profile(const std::string& ssid);
+    void forget_active_wifi_profile();
 
     [[nodiscard]] const std::string& indoor_temp_entity() const { return settings_.indoor_temp_entity; }
     void set_indoor_temp_entity(const std::string& entity_id);
 
+    /* Read-only queries & lookups */
     [[nodiscard]] int active_light_count() const;
+    [[nodiscard]] int open_binary_sensor_count() const;
+    [[nodiscard]] int alert_binary_sensor_count() const;
     [[nodiscard]] std::string area_name(const std::string& area_id) const;
+    struct LoadingStatus {
+        int percent = 0; // 0..100
+        std::string label;
+    };
+
     [[nodiscard]] ha::HaConnState conn_state() const { return conn_state_; }
+    [[nodiscard]] ha::IHaClient::HaLoadProgress ha_load_progress() const { return client_.load_progress(); }
+    [[nodiscard]] LoadingStatus loading_status() const;
     [[nodiscard]] const std::string& conn_detail() const { return conn_detail_; }
+
+    /** @brief Resolve outdoor temperature (weather entity, or fallback to outdoor sensor). */
+    [[nodiscard]] std::optional<float> resolve_outdoor_temp() const;
+
+    /** @brief Resolve indoor temperature (configured sensor, or average of indoor sensors / first thermostat). */
+    [[nodiscard]] std::optional<float> resolve_indoor_temp() const;
+
+    [[nodiscard]] const LightEntity* find_light(const std::string& entity_id) const;
+    [[nodiscard]] const CoverEntity* find_cover(const std::string& entity_id) const;
+    [[nodiscard]] const ClimateEntity* find_climate(const std::string& entity_id) const;
+    [[nodiscard]] const AlarmEntity* find_alarm(const std::string& entity_id) const;
+    [[nodiscard]] const VacuumEntity* find_vacuum(const std::string& entity_id) const;
+    [[nodiscard]] const LockEntity* find_lock(const std::string& entity_id) const;
+    [[nodiscard]] const BinarySensorEntity* find_binary_sensor(const std::string& entity_id) const;
+    [[nodiscard]] const TempSensorEntity* find_temp_or_humidity_sensor(const std::string& entity_id) const;
 
     [[nodiscard]] const std::vector<AreaInfo>& areas() const { return areas_; }
     [[nodiscard]] const std::vector<LightEntity>& lights() const { return lights_; }
@@ -82,10 +159,15 @@ public:
     [[nodiscard]] const std::vector<ClimateEntity>& climates() const { return climates_; }
     [[nodiscard]] const std::vector<AlarmEntity>& alarms() const { return alarms_; }
     [[nodiscard]] const std::vector<VacuumEntity>& vacuums() const { return vacuums_; }
+    [[nodiscard]] const std::vector<LockEntity>& locks() const { return locks_; }
+    [[nodiscard]] const std::vector<BinarySensorEntity>& binary_sensors() const { return binary_sensors_; }
     [[nodiscard]] const std::vector<TempSensorEntity>& temp_sensors() const { return temp_sensors_; }
     [[nodiscard]] const std::vector<TempSensorEntity>& humidity_sensors() const { return humidity_sensors_; }
-    [[nodiscard]] const WeatherEntity& weather() const { return weather_; }
-    [[nodiscard]] const EnergyState& energy() const { return energy_; }
+    [[nodiscard]] const std::vector<CalendarEntity>& calendars() const { return calendars_; }
+    [[nodiscard]] const std::vector<CalendarEvent>& calendar_events() const { return calendar_events_; }
+    [[nodiscard]] const SensorHistory& sensor_history() const { return history_; }
+    [[nodiscard]] const WeatherEntity& weather() const { return weather_mgr_.state(); }
+    [[nodiscard]] const EnergyState& energy() const { return energy_mgr_.state(); }
 
     /** @brief Configure the weather.* entity_id to track (empty = widget hidden). */
     void set_weather_entity_id(const std::string& entity_id);
@@ -99,19 +181,29 @@ public:
     /** @brief Override weather condition for previewing Lock Screen ambiances. */
     void set_preview_weather(WeatherCondition cond);
 
+    /* Dirty flags for incremental UI synchronization */
     [[nodiscard]] bool is_loading_devices() const;
     [[nodiscard]] bool is_structure_dirty() const { return structure_dirty_; }
     [[nodiscard]] bool is_devices_list_dirty() const { return devices_list_dirty_; }
     [[nodiscard]] bool is_weather_dirty() const { return weather_dirty_; }
     [[nodiscard]] bool is_energy_dirty() const { return energy_dirty_; }
+    /** @brief True at night: uses HA sun.sun when available, else an hour-based fallback. */
+    [[nodiscard]] bool is_night(int local_hour) const;
+    [[nodiscard]] bool is_calendar_dirty() const { return calendar_dirty_; }
+    [[nodiscard]] bool is_history_dirty() const { return history_dirty_; }
     [[nodiscard]] bool is_values_dirty() const { return values_dirty_; }
     void clear_dirty() {
         structure_dirty_ = false;
         devices_list_dirty_ = false;
         weather_dirty_ = false;
         energy_dirty_ = false;
+        calendar_dirty_ = false;
+        history_dirty_ = false;
         values_dirty_ = false;
     }
+
+    /** @brief Persist the fresh device snapshot once after initial sync finishes. */
+    void save_cache_if_ready();
 
 private:
     void dispatch_service(
@@ -120,23 +212,18 @@ private:
         const std::string& entity_id,
         const std::string& data_json = {}
     );
+    void persist_settings();
+    void load_device_cache();
     [[nodiscard]] std::string resolve_area(const std::string& entity_id) const;
     [[nodiscard]] std::string resolve_display_name(const std::string& entity_id, const std::string& ha_name) const;
-    void rebuild_energy_meters();
-    void request_energy_day(int day_offset);
 
     ha::IHaClient& client_;
     ha::HaConnState conn_state_ = ha::HaConnState::Disconnected;
-    std::string conn_detail_ = "Hors ligne";
+    std::string conn_detail_ = i18n::kOffline;
 
     std::vector<AreaInfo> areas_;
     std::unordered_map<std::string, std::string> entity_to_area_;
-    struct KnownSensor {
-        std::string name;
-        std::string unit;
-        float value = 0.0f;
-        bool valid = false;
-    };
+    std::unordered_set<std::string> ha_hidden_entities_;
     std::unordered_map<std::string, std::string> ha_names_;
     std::unordered_map<std::string, KnownSensor> known_sensors_;
 
@@ -145,23 +232,35 @@ private:
     std::vector<ClimateEntity> climates_;
     std::vector<AlarmEntity> alarms_;
     std::vector<VacuumEntity> vacuums_;
+    std::vector<LockEntity> locks_;
+    std::vector<BinarySensorEntity> binary_sensors_;
     std::vector<TempSensorEntity> temp_sensors_;
     std::vector<TempSensorEntity> humidity_sensors_;
-    std::string configured_weather_entity_;
-    WeatherEntity weather_;
-    std::vector<std::string> configured_elec_entities_;
-    std::vector<std::string> configured_water_entities_;
-    std::vector<ha::HaEnergyMeterDef> ha_energy_meters_;
-    EnergyState energy_;
+    std::vector<CalendarEntity> calendars_;
+    std::vector<CalendarEvent> calendar_events_;
+    SensorHistory history_;
 
-    SettingsStore settings_store_;
+    WeatherManager weather_mgr_;
+    EnergyManager energy_mgr_;
+
+    SettingsStore default_store_;
+    ISettingsStore* settings_store_ = nullptr;
+    FileDeviceCacheStore default_cache_store_{"controlscreen_devices_cache.json"};
+    IDeviceCacheStore* cache_store_ = nullptr;
+    bool cache_saved_this_session_ = false;
     PersistedSettings settings_;
+    bool ha_config_locked_ = false;
 
+    bool initial_states_requested_ = false;
     bool initial_states_received_ = false;
     bool structure_dirty_ = true;
     bool devices_list_dirty_ = true;
     bool weather_dirty_ = true;
     bool energy_dirty_ = true;
+    bool calendar_dirty_ = true;
+    bool sun_known_ = false;
+    bool sun_below_horizon_ = false;
+    bool history_dirty_ = false;
     bool values_dirty_ = true;
 };
 
