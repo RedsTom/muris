@@ -1,9 +1,11 @@
 #pragma once
 
 #include <array>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace ha {
@@ -37,16 +39,19 @@ struct HaAreaInfo {
 };
 
 /**
- * @brief Single forecast entry returned by Home Assistant's weather.get_forecasts.
+ * @brief Energy meter definition discovered from Home Assistant's energy/get_prefs.
  */
 struct HaEnergyMeterDef {
     std::string stat_id;
     std::string cost_stat_id;
     std::string price_entity;
-    double fixed_price = -1.0;
+    double fixed_price = -1.0; ///< Negative sentinel means no fixed tariff configured.
     bool is_water = false;
 };
 
+/**
+ * @brief Aggregated hourly and daily recorder statistics for a single energy meter.
+ */
 struct HaEnergyDayStat {
     std::string stat_id;
     std::array<float, 24> hourly{};
@@ -55,6 +60,9 @@ struct HaEnergyDayStat {
     bool has_data = false;
 };
 
+/**
+ * @brief Single forecast entry returned by Home Assistant's weather.get_forecasts.
+ */
 struct HaForecastEntry {
     std::string datetime;
     std::string condition;
@@ -75,6 +83,26 @@ struct HaForecastEntry {
 };
 
 /**
+ * @brief Single calendar event returned by Home Assistant's calendar.get_events.
+ */
+struct HaCalendarEvent {
+    std::string calendar_id;
+    std::string summary;
+    std::string start;
+    std::string end;
+    std::string location;
+    bool all_day = false;
+};
+
+/**
+ * @brief Single numeric history sample returned by history/history_during_period.
+ */
+struct HaHistoryPoint {
+    int64_t timestamp = 0;
+    float value = 0.0f;
+};
+
+/**
  * @brief Abstract interface for Home Assistant WebSocket communication.
  *
  * Implementations (Windows IXWebSocket, ESP-IDF esp_websocket_client, or mocks)
@@ -86,7 +114,8 @@ public:
     using ConnCallback     = std::function<void(HaConnState, const std::string& detail)>;
     using RegistryCallback = std::function<void(
         const std::vector<HaAreaInfo>& areas,
-        const std::unordered_map<std::string, std::string>& entity_to_area
+        const std::unordered_map<std::string, std::string>& entity_to_area,
+        const std::unordered_set<std::string>& ha_hidden_entities
     )>;
     using ForecastCallback = std::function<void(
         const std::string& entity_id,
@@ -95,17 +124,24 @@ public:
     )>;
     using EnergyPrefsCallback = std::function<void(const std::vector<HaEnergyMeterDef>& meters)>;
     using EnergyDayStatsCallback = std::function<void(int day_offset, const std::vector<HaEnergyDayStat>& stats)>;
+    using CalendarEventsCallback = std::function<void(const std::vector<HaCalendarEvent>& events)>;
+    using HistoryCallback = std::function<void(const std::string& entity_id, const std::vector<HaHistoryPoint>& points)>;
 
     virtual ~IHaClient() = default;
 
-    /** @brief Register callbacks for entity updates, connection state, registry, and weather forecast. */
+    /**
+     * @brief Register callbacks for entity updates, connection state, registries,
+     * weather forecasts, energy preferences, energy stats, calendar events, and history.
+     */
     virtual void set_callbacks(
         StateCallback on_state,
         ConnCallback on_conn,
         RegistryCallback on_registry = nullptr,
         ForecastCallback on_forecast = nullptr,
         EnergyPrefsCallback on_energy_prefs = nullptr,
-        EnergyDayStatsCallback on_energy_stats = nullptr
+        EnergyDayStatsCallback on_energy_stats = nullptr,
+        CalendarEventsCallback on_calendar_events = nullptr,
+        HistoryCallback on_history = nullptr
     ) = 0;
 
     /** @brief Initiate an asynchronous WebSocket connection and authenticate with token. */
@@ -126,7 +162,7 @@ public:
     /** @brief Request area, device, and entity registries to group entities by room. */
     virtual bool fetch_registries() = 0;
 
-    /** @brief Request daily forecast (min/max) for a weather.* entity via weather.get_forecasts. */
+    /** @brief Request both daily and hourly forecasts for a weather.* entity via weather.get_forecasts. */
     virtual bool fetch_weather_forecast(const std::string& entity_id) = 0;
 
     /** @brief Request Home Assistant Energy dashboard preferences (energy/get_prefs). */
@@ -134,6 +170,12 @@ public:
 
     /** @brief Request hourly + daily recorder statistics for a given day offset (0 = today, -1 = yesterday). */
     virtual bool fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids) = 0;
+
+    /** @brief Request upcoming calendar events (next 14 days) via calendar.get_events. */
+    virtual bool fetch_calendar_events(const std::vector<std::string>& calendar_ids) = 0;
+
+    /** @brief Request last 24h numeric history for an entity via history/history_during_period. */
+    virtual bool fetch_entity_history(const std::string& entity_id) = 0;
 
     /** @brief Subscribe to real-time "state_changed" events. */
     virtual bool subscribe_state_changed() = 0;
@@ -148,8 +190,22 @@ public:
         const std::string& service_data_json = {}
     ) = 0;
 
+    /** @brief Progress of the initial Home Assistant entity snapshot load. */
+    struct HaLoadProgress {
+        int loaded = 0;
+        int total = 0;
+        int registries_done = 0; // 0..3 (areas, devices, entities)
+        bool states_received = false;
+        bool active = false;
+        int rx_bytes = 0;        // Current in-flight WebSocket frame bytes received
+        int rx_total_bytes = 0;  // Current in-flight WebSocket frame total bytes
+    };
+
     /** @brief Return the current connection state. */
     [[nodiscard]] virtual HaConnState conn_state() const = 0;
+
+    /** @brief Return initial device-loading progress (loaded / total), if active. */
+    [[nodiscard]] virtual HaLoadProgress load_progress() const { return {}; }
 };
 
 } // namespace ha
