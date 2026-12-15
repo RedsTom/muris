@@ -2,6 +2,7 @@
 
 #include "../app/app_state.hpp"
 #include "../platform/wifi_manager.h"
+#include "ui_deferred.hpp"
 #include "lvgl.h"
 
 #include <string>
@@ -32,6 +33,7 @@ private:
     void defer_saved_rebuild();
     bool connect_to(const std::string& ssid, const std::string& password);
     void rebuild_connected_card();
+    void set_conn_status(int status);
     void open_wifi_connect_modal(const std::string& ssid, bool ssid_locked, const std::string& preset_password);
     void set_status(const char* text, lv_color_t color);
     void show_keyboard_for(lv_obj_t* ta);
@@ -41,6 +43,8 @@ private:
 
     lv_obj_t* root_ = nullptr;
     lv_obj_t* connected_card_ = nullptr;
+    lv_obj_t* lbl_conn_icon_ = nullptr;
+    lv_obj_t* lbl_conn_title_ = nullptr;
     lv_obj_t* lbl_conn_ssid_ = nullptr;
     lv_obj_t* lbl_conn_sig_ = nullptr;
     lv_obj_t* lbl_conn_ip_ = nullptr;
@@ -48,8 +52,9 @@ private:
     lv_obj_t* lbl_status_ = nullptr;
     lv_obj_t* wifi_list_ = nullptr;
     lv_obj_t* keyboard_ = nullptr;
-    lv_timer_t* saved_timer_ = nullptr;
-    bool saved_rebuild_pending_ = false;
+    Deferred saved_rebuild_;
+    enum ConnStatus { ConnIdle = 0, ConnConnecting, ConnConnected, ConnFailed };
+    int conn_status_ = ConnIdle;
     std::string last_ip_;
     int last_signal_ = -1;
     bool link_known_ = false;

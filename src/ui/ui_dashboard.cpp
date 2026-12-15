@@ -38,7 +38,7 @@ UiDashboard::UiDashboard(
     app::AppState& state,
     platform::IWifiManager& wifi_mgr,
     platform::IBacklight& backlight
-) : state_(state), backlight_(backlight) {
+) : state_(state), wifi_mgr_(wifi_mgr), backlight_(backlight) {
     lv_obj_t* scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, theme::col_bg(), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
@@ -140,13 +140,15 @@ void UiDashboard::build_topbar(lv_obj_t* scr) {
     lv_obj_set_style_text_color(lbl_top_sync_, theme::col_text_muted(), 0);
     lv_obj_add_flag(lbl_top_sync_, LV_OBJ_FLAG_HIDDEN);
 
-    ha_status_dot_ = lv_obj_create(dt_row);
-    lv_obj_set_size(ha_status_dot_, 10, 10);
-    lv_obj_set_style_radius(ha_status_dot_, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_width(ha_status_dot_, 0, 0);
-    lv_obj_set_style_bg_color(ha_status_dot_, theme::col_red(), 0);
-    lv_obj_set_style_bg_opa(ha_status_dot_, LV_OPA_COVER, 0);
-    lv_obj_remove_flag(ha_status_dot_, LV_OBJ_FLAG_SCROLLABLE);
+    ha_status_ico_ = lv_label_create(dt_row);
+    lv_label_set_text(ha_status_ico_, icons::kHome);
+    lv_obj_set_style_text_font(ha_status_ico_, &font_feather_22, 0);
+    lv_obj_set_style_text_color(ha_status_ico_, theme::col_red(), 0);
+
+    wifi_status_ico_ = lv_label_create(dt_row);
+    lv_label_set_text(wifi_status_ico_, icons::kWifi);
+    lv_obj_set_style_text_font(wifi_status_ico_, &font_feather_22, 0);
+    lv_obj_set_style_text_color(wifi_status_ico_, theme::col_text_muted(), 0);
 
     lbl_top_datetime_ = lv_label_create(dt_row);
     lv_obj_set_style_text_font(lbl_top_datetime_, &font_inter_24, 0);
@@ -355,7 +357,27 @@ void UiDashboard::update_optional_tabs() {
     }
 }
 
+void UiDashboard::update_topbar_status() {
+    int ha_state = 2; // offline/error
+    if (state_.is_loading_devices()) ha_state = 1; // loading
+    else if (state_.conn_state() == ha::HaConnState::Connected) ha_state = 0; // connected
+    if (ha_status_ico_ && ha_state != last_ha_icon_state_) {
+        const lv_color_t col = (ha_state == 0) ? theme::col_green()
+                              : (ha_state == 1 ? theme::col_amber() : theme::col_red());
+        lv_obj_set_style_text_color(ha_status_ico_, col, 0);
+        last_ha_icon_state_ = ha_state;
+    }
+
+    const int wifi_state = wifi_mgr_.is_connected() ? 0 : 1;
+    if (wifi_status_ico_ && wifi_state != last_wifi_icon_state_) {
+        lv_obj_set_style_text_color(wifi_status_ico_,
+            wifi_state == 0 ? theme::col_green() : theme::col_text_muted(), 0);
+        last_wifi_icon_state_ = wifi_state;
+    }
+}
+
 void UiDashboard::update_clock() {
+    update_topbar_status();
     const std::tm tm_now = app::util::local_time_now();
     char buf[64];
     std::snprintf(buf, sizeof(buf), "%s %d %s  %02d:%02d",
@@ -370,7 +392,9 @@ void UiDashboard::update_clock() {
         lv_label_set_text(lbl_top_datetime_, buf);
         std::snprintf(last_buf, sizeof(last_buf), "%s", buf);
     }
-    lockscreen_->sync(state_);
+    if (active_page_ == PageId::LockScreen) {
+        lockscreen_->sync(state_);
+    }
 
     if (backlight_.is_awake()) {
         backlight_.set_brightness(static_cast<uint8_t>(state_.effective_target_brightness(tm_now.tm_hour)));
@@ -425,15 +449,7 @@ void UiDashboard::sync_values() {
         }
     }
 
-    if (ha_status_dot_) {
-        lv_color_t dot_col = theme::col_red();
-        if (state_.is_loading_devices()) {
-            dot_col = theme::col_amber();
-        } else if (state_.conn_state() == ha::HaConnState::Connected) {
-            dot_col = theme::col_green();
-        }
-        lv_obj_set_style_bg_color(ha_status_dot_, dot_col, 0);
-    }
+    update_topbar_status();
 
     if (lbl_top_alerts_) {
         const std::size_t alerts = state_.alert_binary_sensor_count();

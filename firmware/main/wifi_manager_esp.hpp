@@ -31,6 +31,7 @@ public:
     bool start_scan() override;
     bool connect(const std::string& ssid, const std::string& password) override;
     void poll() override;
+    [[nodiscard]] bool is_connected() const override { return connected_.load(); }
 
 private:
     static void wifi_event_handler(void* arg, esp_event_base_t base, int32_t id, void* data);
@@ -49,6 +50,7 @@ private:
     void sample_link_quality();
 
     std::atomic<bool> initialized_{false};
+    std::atomic<bool> connected_{false};
     std::atomic<bool> sntp_started_{false};
     std::atomic<bool> scan_in_progress_{false};
     std::atomic<bool> auto_reconnect_{false};

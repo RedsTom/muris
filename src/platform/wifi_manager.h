@@ -47,6 +47,9 @@ public:
 
     /** @brief Drain pending async results on the calling thread. */
     virtual void poll() = 0;
+
+    /** @brief Return true if the station is currently associated to an access point. */
+    [[nodiscard]] virtual bool is_connected() const { return false; }
 };
 
 } // namespace platform

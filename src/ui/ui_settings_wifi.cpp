@@ -147,15 +147,20 @@ SettingsWifiTab::SettingsWifiTab(lv_obj_t* parent, app::AppState& state, platfor
     lv_obj_set_size(root_, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_opa(root_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(root_, 0, 0);
-    lv_obj_set_style_pad_all(root_, 28, 0);
-    lv_obj_set_style_pad_column(root_, 20, 0);
-    lv_obj_set_flex_flow(root_, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_all(root_, 24, 0);
+
+    lv_obj_set_style_pad_row(root_, 16, 0);
+    lv_obj_set_flex_flow(root_, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(root_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
 
-    lv_obj_t* left_col = make_column(root_, 400, 16);
-    connected_card_ = make_section_card(left_col, 8);
-    theme::make_card_header(connected_card_, icons::kWifi, i18n::kWifiConnectedTitle, theme::col_green());
+    // Full-width connection status card at the top.
+    connected_card_ = make_section_card(root_, 8);
+    lv_obj_set_height(connected_card_, LV_SIZE_CONTENT);
+    lv_obj_t* conn_hdr = theme::make_card_header(
+        connected_card_, icons::kWifi, i18n::kWifiNotConnected, theme::col_text_muted());
+    if (lv_obj_t* ico = lv_obj_get_child(conn_hdr, 0)) lbl_conn_icon_ = ico;
+    if (lv_obj_t* title = lv_obj_get_child(conn_hdr, 1)) lbl_conn_title_ = title;
     lbl_conn_ssid_ = lv_label_create(connected_card_);
     lv_obj_set_width(lbl_conn_ssid_, LV_PCT(100));
     lv_label_set_long_mode(lbl_conn_ssid_, LV_LABEL_LONG_DOT);
@@ -165,19 +170,24 @@ SettingsWifiTab::SettingsWifiTab(lv_obj_t* parent, app::AppState& state, platfor
     lbl_conn_ip_ = make_info_line(connected_card_, icons::kGlobe);
     rebuild_connected_card();
 
+    // Two columns below: saved networks (left) and available networks (right).
+    lv_obj_t* cols = lv_obj_create(root_);
+    lv_obj_set_width(cols, LV_PCT(100));
+    lv_obj_set_height(cols, 0);
+    lv_obj_set_flex_grow(cols, 1);
+    lv_obj_set_style_bg_opa(cols, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(cols, 0, 0);
+    lv_obj_set_style_pad_all(cols, 0, 0);
+    lv_obj_set_style_pad_column(cols, 20, 0);
+    lv_obj_set_flex_flow(cols, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(cols, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_remove_flag(cols, LV_OBJ_FLAG_SCROLLABLE);
+
+    lv_obj_t* left_col = make_column(cols, 400, 16);
     build_saved_section(left_col);
 
-    lv_obj_t* right_col = make_column(root_, 0, 0);
+    lv_obj_t* right_col = make_column(cols, 0, 0);
     build_available_section(right_col);
-
-    saved_timer_ = lv_timer_create([](lv_timer_t* t) {
-        auto* self = static_cast<SettingsWifiTab*>(lv_timer_get_user_data(t));
-        lv_timer_pause(t);
-        if (!self->saved_rebuild_pending_) return;
-        self->saved_rebuild_pending_ = false;
-        self->rebuild_saved_rows();
-    }, 30, this);
-    lv_timer_pause(saved_timer_);
 
     wifi_mgr_.set_callbacks(
         [this](const std::vector<platform::WifiNetwork>& nets, const std::string& status) {
@@ -186,9 +196,7 @@ SettingsWifiTab::SettingsWifiTab(lv_obj_t* parent, app::AppState& state, platfor
             rebuild_connected_card();
         },
         [this](bool ok, const std::string&) {
-            set_status(ok ? i18n::kWifiConnectedTitle : i18n::kWifiConnectFailed,
-                       ok ? theme::col_green() : theme::col_amber());
-            rebuild_connected_card();
+            set_conn_status(ok ? ConnConnected : ConnFailed);
             defer_saved_rebuild();
         }
     );
@@ -215,10 +223,7 @@ SettingsWifiTab::~SettingsWifiTab() {
     wifi_mgr_.set_callbacks(nullptr, nullptr);
     wifi_mgr_.set_ip_callback(nullptr);
     wifi_mgr_.set_link_callback(nullptr);
-    if (saved_timer_) {
-        lv_timer_delete(saved_timer_);
-        saved_timer_ = nullptr;
-    }
+    saved_rebuild_.cancel();
     if (keyboard_) {
         lv_keyboard_set_textarea(keyboard_, nullptr);
         lv_obj_delete(keyboard_);
@@ -268,14 +273,34 @@ void SettingsWifiTab::note_scan_signal(const std::vector<platform::WifiNetwork>&
     }
 }
 
+void SettingsWifiTab::set_conn_status(int status) {
+    conn_status_ = status;
+    rebuild_connected_card();
+}
+
 void SettingsWifiTab::rebuild_connected_card() {
     if (!connected_card_) return;
-    if (state_.wifi_ssid().empty()) {
-        lv_obj_add_flag(connected_card_, LV_OBJ_FLAG_HIDDEN);
-        return;
-    }
     lv_obj_remove_flag(connected_card_, LV_OBJ_FLAG_HIDDEN);
-    if (lbl_conn_ssid_) lv_label_set_text(lbl_conn_ssid_, state_.wifi_ssid().c_str());
+
+    const bool has_ssid = !state_.wifi_ssid().empty();
+    const char* title = i18n::kWifiNotConnected;
+    lv_color_t color = theme::col_text_muted();
+    if (conn_status_ == ConnConnecting) {
+        title = i18n::kConnConnecting;
+        color = theme::col_amber();
+    } else if (conn_status_ == ConnFailed) {
+        title = i18n::kWifiConnectFailed;
+        color = theme::col_amber();
+    } else if (has_ssid) {
+        title = i18n::kWifiConnectedTitle;
+        color = theme::col_green();
+    }
+    if (lbl_conn_title_) lv_label_set_text(lbl_conn_title_, title);
+    if (lbl_conn_icon_) lv_obj_set_style_text_color(lbl_conn_icon_, color, 0);
+
+    if (lbl_conn_ssid_) {
+        lv_label_set_text(lbl_conn_ssid_, has_ssid ? state_.wifi_ssid().c_str() : "-");
+    }
     if (lbl_conn_sig_) {
         if (last_signal_ >= 0) {
             char buf[32];
@@ -331,13 +356,7 @@ void SettingsWifiTab::build_available_section(lv_obj_t* parent) {
 }
 
 void SettingsWifiTab::defer_saved_rebuild() {
-    saved_rebuild_pending_ = true;
-    if (saved_timer_) {
-        lv_timer_reset(saved_timer_);
-        lv_timer_resume(saved_timer_);
-    } else {
-        rebuild_saved_rows();
-    }
+    saved_rebuild_.schedule([this] { rebuild_saved_rows(); });
 }
 
 void SettingsWifiTab::rebuild_saved_rows() {
@@ -414,8 +433,7 @@ bool SettingsWifiTab::connect_to(const std::string& ssid, const std::string& pas
     state_.set_wifi_credentials(ssid, password);
     wifi_mgr_.connect(ssid, password);
     defer_saved_rebuild();
-    rebuild_connected_card();
-    set_status(i18n::kConnConnecting, theme::col_text_muted());
+    set_conn_status(ConnConnecting);
     return true;
 }
 
@@ -438,7 +456,16 @@ void SettingsWifiTab::open_wifi_connect_modal(const std::string& ssid, bool ssid
 
     lv_obj_t* hdr = theme::make_row(dialog, LV_SIZE_CONTENT, LV_FLEX_ALIGN_SPACE_BETWEEN);
     lv_obj_set_style_pad_column(hdr, 10, 0);
-    lv_obj_t* title = lv_label_create(hdr);
+    // Top-align the header so the close button's top matches the title's top.
+    lv_obj_set_flex_align(hdr, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_t* title_wrap = theme::make_row(hdr, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_column(title_wrap, 10, 0);
+    lv_obj_set_flex_grow(title_wrap, 1);
+    lv_obj_t* title_ico = lv_label_create(title_wrap);
+    lv_label_set_text(title_ico, icons::kWifi);
+    lv_obj_set_style_text_font(title_ico, &font_feather_22, 0);
+    lv_obj_set_style_text_color(title_ico, theme::col_primary(), 0);
+    lv_obj_t* title = lv_label_create(title_wrap);
     lv_label_set_text(title, ssid_locked ? ssid.c_str() : i18n::kWifiNewNetwork);
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(title, &font_inter_24, 0);
@@ -447,7 +474,7 @@ void SettingsWifiTab::open_wifi_connect_modal(const std::string& ssid, bool ssid
 
     auto* ctx = theme::attach_ctx(overlay, ModalCtx{this, overlay, nullptr, nullptr, nullptr});
 
-    lv_obj_t* btn_close = theme::make_button(hdr, i18n::kClose, 104, 42, theme::col_btn());
+    lv_obj_t* btn_close = theme::make_close_button(hdr);
     lv_obj_add_event_cb(btn_close, [](lv_event_t* e) {
         auto* modal = static_cast<ModalCtx*>(lv_event_get_user_data(e));
         modal->tab->hide_keyboard();

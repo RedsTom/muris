@@ -63,8 +63,10 @@ private:
     void sync_values();
     void update_optional_tabs();
     void update_clock();
+    void update_topbar_status();
 
     app::AppState& state_;
+    platform::IWifiManager& wifi_mgr_;
     platform::IBacklight& backlight_;
     PageId active_page_ = PageId::LockScreen;
     lv_timer_t* poll_timer_ = nullptr;
@@ -85,7 +87,10 @@ private:
     lv_obj_t* lbl_top_alerts_ = nullptr;
     lv_obj_t* lbl_top_sync_ = nullptr;
     lv_obj_t* lbl_top_datetime_ = nullptr;
-    lv_obj_t* ha_status_dot_ = nullptr;
+    lv_obj_t* ha_status_ico_ = nullptr;
+    lv_obj_t* wifi_status_ico_ = nullptr;
+    int last_ha_icon_state_ = -1;
+    int last_wifi_icon_state_ = -1;
 
     /* Bottom navigation bar */
     lv_obj_t* bottom_bar_ = nullptr;

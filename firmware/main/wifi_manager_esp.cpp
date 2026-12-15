@@ -270,6 +270,7 @@ void EspWifiManager::ip_event_handler(void* arg, esp_event_base_t, int32_t id, v
 
 void EspWifiManager::handle_wifi_event(int32_t id, void*) {
     if (id == WIFI_EVENT_STA_DISCONNECTED) {
+        connected_.store(false);
         disconnect_seen_.store(true);
         if (auto_reconnect_.load()) {
             ESP_LOGW(kTag, "Wi-Fi disconnected, retrying...");
@@ -335,6 +336,7 @@ void EspWifiManager::handle_ip_event(int32_t id, void* data) {
     char ip_buf[32] = {};
     std::snprintf(ip_buf, sizeof(ip_buf), IPSTR, IP2STR(&event->ip_info.ip));
     ESP_LOGI(kTag, "Got IP: %s", ip_buf);
+    connected_.store(true);
 
     start_sntp_once();
 

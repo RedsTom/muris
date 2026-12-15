@@ -125,6 +125,7 @@ bool WinWifiManager::start_scan() {
 
 bool WinWifiManager::connect(const std::string& ssid, const std::string& password) {
     (void)password;
+    state_->connected.store(!ssid.empty());
     std::lock_guard<std::mutex> lk(state_->mtx);
     state_->pending_connected = !ssid.empty();
     if (ssid.empty()) {

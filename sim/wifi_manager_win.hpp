@@ -26,10 +26,12 @@ public:
     bool start_scan() override;
     bool connect(const std::string& ssid, const std::string& password) override;
     void poll() override;
+    [[nodiscard]] bool is_connected() const override { return state_->connected.load(); }
 
 private:
     struct SharedState {
         std::atomic<bool> scanning{false};
+        std::atomic<bool> connected{false};
         std::mutex mtx;
         bool has_scan_result = false;
         std::vector<platform::WifiNetwork> pending_networks;
