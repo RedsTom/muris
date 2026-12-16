@@ -352,7 +352,9 @@ void QuickPanel::open() {
     dragged_ = false;
     lv_anim_delete(card_, nullptr);
     lv_anim_delete(overlay_, nullptr);
-    lv_obj_set_style_bg_opa(overlay_, LV_OPA_TRANSP, 0);
+    // Backdrop is static (no full-screen opacity animation) to keep the slide
+    // smooth on the software-rendered ESP32-P4 panel.
+    lv_obj_set_style_bg_opa(overlay_, kBackdropOpa, 0);
     lv_obj_remove_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(overlay_);
     lv_obj_set_y(card_, 0);
@@ -371,16 +373,6 @@ void QuickPanel::open() {
         lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
         lv_anim_start(&a);
     }
-    lv_anim_t b;
-    lv_anim_init(&b);
-    lv_anim_set_var(&b, overlay_);
-    lv_anim_set_exec_cb(&b, [](void* var, int32_t v) {
-        lv_obj_set_style_bg_opa(static_cast<lv_obj_t*>(var), static_cast<lv_opa_t>(v), 0);
-    });
-    lv_anim_set_values(&b, LV_OPA_TRANSP, kBackdropOpa);
-    lv_anim_set_duration(&b, kSheetOpenMs);
-    lv_anim_set_path_cb(&b, lv_anim_path_ease_in_out);
-    lv_anim_start(&b);
 }
 
 void QuickPanel::close() {
@@ -394,7 +386,6 @@ void QuickPanel::close() {
     const lv_coord_t h = lv_obj_get_height(card_);
     const lv_coord_t from_y = lv_obj_get_y(card_);
     const lv_coord_t to_y = -(h > 0 ? h : 1);
-    const lv_opa_t from_opa = lv_obj_get_style_bg_opa(overlay_, 0);
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, card_);
@@ -409,21 +400,10 @@ void QuickPanel::close() {
         auto* self = static_cast<QuickPanel*>(lv_anim_get_user_data(anim));
         if (!self || !self->overlay_ || !self->card_) return;
         lv_obj_add_flag(self->overlay_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_set_style_bg_opa(self->overlay_, kBackdropOpa, 0);
         lv_obj_set_y(self->card_, 0);
         self->closing_ = false;
     });
     lv_anim_start(&a);
-    lv_anim_t b;
-    lv_anim_init(&b);
-    lv_anim_set_var(&b, overlay_);
-    lv_anim_set_exec_cb(&b, [](void* var, int32_t v) {
-        lv_obj_set_style_bg_opa(static_cast<lv_obj_t*>(var), static_cast<lv_opa_t>(v), 0);
-    });
-    lv_anim_set_values(&b, from_opa, LV_OPA_TRANSP);
-    lv_anim_set_duration(&b, kSheetCloseMs);
-    lv_anim_set_path_cb(&b, lv_anim_path_ease_in_out);
-    lv_anim_start(&b);
 }
 
 bool QuickPanel::is_open() const {

@@ -295,30 +295,77 @@ inline lv_obj_t* make_backdrop(lv_obj_t* parent) {
 
 inline constexpr uint32_t kBackdropFadeMs = 180;
 
-/** @brief Shared animation callback: fade an overlay (backdrop and dialog content) via its opa style. */
-inline void backdrop_opa_anim_cb(void* var, int32_t v) {
+/**
+ * @brief Timing-only animation callback used to detect and complete an overlay fade.
+ *
+ * The full-screen backdrop must never animate its own opacity: on the
+ * ESP32-P4 software renderer a full-screen alpha pass (1280x800 plus all
+ * layers behind it) takes far too long per frame. Only the dialog content
+ * fades, which invalidates a small area and stays smooth on hardware.
+ */
+inline void backdrop_timer_anim_cb(void* var, int32_t v) {
+    (void)var;
+    (void)v;
+}
+
+/** @brief Shared animation callback: fade a dialog content object via its opa style. */
+inline void dialog_opa_anim_cb(void* var, int32_t v) {
     lv_obj_set_style_opa(static_cast<lv_obj_t*>(var), static_cast<lv_opa_t>(v), 0);
 }
 
-/** @brief Show a modal overlay with a fade-in of the backdrop and the dialog itself. */
+inline bool is_keyboard_child(lv_obj_t* obj) {
+#if LV_USE_KEYBOARD
+    return lv_obj_check_type(obj, &lv_keyboard_class);
+#else
+    (void)obj;
+    return false;
+#endif
+}
+
+/** @brief Fade the dialog children of an overlay (keyboards stay fully visible). */
+inline void fade_dialog_children(
+    lv_obj_t* overlay,
+    bool reset_to_transp,
+    lv_opa_t to,
+    lv_anim_path_cb_t path
+) {
+    const uint32_t cnt = lv_obj_get_child_count(overlay);
+    for (uint32_t i = 0; i < cnt; ++i) {
+        lv_obj_t* child = lv_obj_get_child(overlay, static_cast<int32_t>(i));
+        if (!child || is_keyboard_child(child)) continue;
+        lv_anim_delete(child, dialog_opa_anim_cb);
+        if (reset_to_transp) lv_obj_set_style_opa(child, LV_OPA_TRANSP, 0);
+        const lv_opa_t from = lv_obj_get_style_opa(child, 0);
+        if (from == to) continue;
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, child);
+        lv_anim_set_exec_cb(&a, dialog_opa_anim_cb);
+        lv_anim_set_values(&a, from, to);
+        lv_anim_set_duration(&a, kBackdropFadeMs);
+        lv_anim_set_path_cb(&a, path);
+        lv_anim_start(&a);
+    }
+}
+
+/** @brief Show a modal overlay: backdrop appears instantly, dialog content fades in. */
 inline void backdrop_fade_in(lv_obj_t* overlay) {
     if (!overlay) return;
     const bool hidden = lv_obj_has_flag(overlay, LV_OBJ_FLAG_HIDDEN);
-    const bool fading = lv_anim_get(overlay, backdrop_opa_anim_cb) != nullptr;
+    const bool fading = lv_anim_get(overlay, backdrop_timer_anim_cb) != nullptr;
     lv_obj_remove_flag(overlay, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(overlay);
     if (!hidden && !fading) return;
-    lv_anim_delete(overlay, backdrop_opa_anim_cb);
-    const lv_opa_t from = hidden ? LV_OPA_TRANSP : lv_obj_get_style_opa(overlay, 0);
-    lv_obj_set_style_opa(overlay, from, 0);
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, overlay);
-    lv_anim_set_exec_cb(&a, backdrop_opa_anim_cb);
-    lv_anim_set_values(&a, from, LV_OPA_COVER);
-    lv_anim_set_duration(&a, kBackdropFadeMs);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-    lv_anim_start(&a);
+    lv_anim_delete(overlay, backdrop_timer_anim_cb);
+    fade_dialog_children(overlay, hidden, LV_OPA_COVER, lv_anim_path_ease_out);
+    lv_anim_t c;
+    lv_anim_init(&c);
+    lv_anim_set_var(&c, overlay);
+    lv_anim_set_exec_cb(&c, backdrop_timer_anim_cb);
+    lv_anim_set_values(&c, 0, 1);
+    lv_anim_set_duration(&c, kBackdropFadeMs);
+    lv_anim_set_path_cb(&c, lv_anim_path_linear);
+    lv_anim_start(&c);
 }
 
 inline void backdrop_fade_out_impl(lv_obj_t* overlay, bool delete_after) {
@@ -327,30 +374,36 @@ inline void backdrop_fade_out_impl(lv_obj_t* overlay, bool delete_after) {
         if (delete_after) lv_obj_delete(overlay);
         return;
     }
-    lv_anim_delete(overlay, backdrop_opa_anim_cb);
-    const lv_opa_t from = lv_obj_get_style_opa(overlay, 0);
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, overlay);
-    lv_anim_set_exec_cb(&a, backdrop_opa_anim_cb);
-    lv_anim_set_values(&a, from, LV_OPA_TRANSP);
-    lv_anim_set_duration(&a, kBackdropFadeMs);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_in);
-    lv_anim_set_user_data(&a, overlay);
+    lv_anim_delete(overlay, backdrop_timer_anim_cb);
+    fade_dialog_children(overlay, false, LV_OPA_TRANSP, lv_anim_path_ease_in);
+    lv_anim_t c;
+    lv_anim_init(&c);
+    lv_anim_set_var(&c, overlay);
+    lv_anim_set_exec_cb(&c, backdrop_timer_anim_cb);
+    lv_anim_set_values(&c, 0, 1);
+    lv_anim_set_duration(&c, kBackdropFadeMs);
+    lv_anim_set_path_cb(&c, lv_anim_path_linear);
+    lv_anim_set_user_data(&c, overlay);
     if (delete_after) {
-        lv_anim_set_completed_cb(&a, [](lv_anim_t* anim) {
+        lv_anim_set_completed_cb(&c, [](lv_anim_t* anim) {
             auto* obj = static_cast<lv_obj_t*>(lv_anim_get_user_data(anim));
             if (obj) lv_obj_delete(obj);
         });
     } else {
-        lv_anim_set_completed_cb(&a, [](lv_anim_t* anim) {
+        lv_anim_set_completed_cb(&c, [](lv_anim_t* anim) {
             auto* obj = static_cast<lv_obj_t*>(lv_anim_get_user_data(anim));
             if (!obj) return;
-            lv_obj_set_style_opa(obj, LV_OPA_COVER, 0);
             lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+            const uint32_t cnt = lv_obj_get_child_count(obj);
+            for (uint32_t i = 0; i < cnt; ++i) {
+                lv_obj_t* child = lv_obj_get_child(obj, static_cast<int32_t>(i));
+                if (child && !is_keyboard_child(child)) {
+                    lv_obj_set_style_opa(child, LV_OPA_COVER, 0);
+                }
+            }
         });
     }
-    lv_anim_start(&a);
+    lv_anim_start(&c);
 }
 
 /** @brief Fade out a modal overlay, then hide it. */
