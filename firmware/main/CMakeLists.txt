@@ -25,6 +25,7 @@ set(UI_SRCS
     "../../src/ui/ui_modal_climate.cpp"
     "../../src/ui/ui_modal_history.cpp"
     "../../src/ui/ui_modal_light_cover.cpp"
+    "../../src/ui/ui_quick_panel.cpp"
     "../../src/ui/ui_settings.cpp"
     "../../src/ui/ui_settings_advanced.cpp"
     "../../src/ui/ui_settings_devices.cpp"

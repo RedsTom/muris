@@ -7,6 +7,7 @@
 #include "ui_device_modal.hpp"
 #include "ui_energy.hpp"
 #include "ui_lockscreen.hpp"
+#include "ui_quick_panel.hpp"
 #include "ui_settings.hpp"
 #include "ui_temperatures.hpp"
 #include "ui_weather.hpp"
@@ -169,6 +170,7 @@ private:
     TopBarView topbar_;
     BottomNavView nav_;
     SleepController sleep_;
+    QuickPanel quick_panel_;
 
     /* Top-level views */
     std::unique_ptr<LockScreenView> lockscreen_;

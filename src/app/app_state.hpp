@@ -151,6 +151,8 @@ public:
     [[nodiscard]] const std::string& firmware_version() const { return firmware_version_; }
     bool ota_check();
     bool ota_install();
+    /** @brief Reboot the device (no-op when the platform has no reboot hook). */
+    bool reboot_device();
     [[nodiscard]] const OtaManager& ota() const { return ota_; }
     [[nodiscard]] OtaManager& ota() { return ota_; }
 

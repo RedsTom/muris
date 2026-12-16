@@ -63,6 +63,9 @@ public:
     /** @brief Poll a running install; call periodically from AppState::tick(). */
     void tick();
 
+    /** @brief Reboot the device through the platform when available. */
+    void reboot();
+
     [[nodiscard]] OtaState state() const { return state_; }
     [[nodiscard]] int progress() const { return progress_; }
     [[nodiscard]] const std::string& message() const { return message_; }

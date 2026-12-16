@@ -93,6 +93,11 @@ I18N_STR kTopTempsOutUnitFmt    = "%.0f%s out";
 I18N_STR kTopTempsInUnitFmt     = "%.0f%s in";
 I18N_STR kTopTempsUnavailable   = "Temperatures unavailable";
 
+/* Quick panel */
+I18N_STR kQuickPanelTitle        = "Quick panel";
+I18N_STR kQuickPanelRestart      = "Restart device";
+I18N_STR kQuickPanelResync       = "Resync Home Assistant";
+
 /* Rooms, filters & sorting */
 I18N_STR kAllRooms              = "All rooms";
 I18N_STR kFilterAll             = "All";

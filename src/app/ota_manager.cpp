@@ -124,6 +124,10 @@ bool OtaManager::install() {
     return true;
 }
 
+void OtaManager::reboot() {
+    if (platform_) platform_->reboot();
+}
+
 void OtaManager::tick() {
     if (state_ != OtaState::Downloading || !platform_) return;
     progress_ = platform_->install_progress();

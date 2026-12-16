@@ -958,6 +958,12 @@ bool AppState::ota_install() {
     return ok;
 }
 
+bool AppState::reboot_device() {
+    if (!ota_.has_platform()) return false;
+    ota_.reboot();
+    return true;
+}
+
 void AppState::set_ha_config(const std::string& url, const std::string& token, const std::string& weather_entity) {
     settings_.ha_url = url;
     settings_.ha_token = token;

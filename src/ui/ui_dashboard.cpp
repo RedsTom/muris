@@ -459,7 +459,7 @@ UiDashboard::UiDashboard(
     app::AppState& state,
     platform::IWifiManager& wifi_mgr,
     platform::IBacklight& backlight
-) : state_(state), wifi_mgr_(wifi_mgr), backlight_(backlight) {
+) : state_(state), wifi_mgr_(wifi_mgr), backlight_(backlight), quick_panel_(state, backlight) {
     theme::apply_scroll_feel_all();
     applied_light_ = state_.light_theme();
     theme::set_theme(applied_light_);
@@ -487,6 +487,11 @@ void UiDashboard::build_ui() {
     lockscreen_->set_ambiance(static_cast<AmbianceMode>(state_.ambiance_mode()));
 
     topbar_.build(scr);
+    quick_panel_.build(
+        scr,
+        [this]() { state_.reboot_device(); },
+        [this]() { state_.reconnect_ha(); }
+    );
     device_modal_  = std::make_unique<DeviceDetailModal>(scr, state_);
     control_panel_ = std::make_unique<ControlPanelView>(scr, state_, device_modal_.get());
     temps_view_    = std::make_unique<TemperaturesView>(scr, state_, device_modal_.get());
@@ -564,6 +569,7 @@ void UiDashboard::destroy_ui() {
     lv_obj_t* toast = toast_;
     lv_obj_t* overflow = overflow_overlay_;
 
+    quick_panel_.destroy();
     lockscreen_.reset();
     control_panel_.reset();
     temps_view_.reset();
@@ -661,6 +667,7 @@ bool UiDashboard::has_pending_updates() const {
 }
 
 void UiDashboard::enter_sleep() {
+    quick_panel_.close();
     select_page(PageId::LockScreen);
     backlight_.set_awake(false);
     sleep_.show();
