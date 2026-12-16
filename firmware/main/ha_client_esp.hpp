@@ -20,9 +20,6 @@ public:
     EspHaClient();
     ~EspHaClient() override;
 
-    // Pre-configure default credentials so reconnect() works even before first connect().
-    void set_default_credentials(const std::string& ws_url, const std::string& token);
-
     void set_callbacks(Callbacks callbacks) override;
 
     bool connect(const std::string& ws_url, const std::string& token) override;

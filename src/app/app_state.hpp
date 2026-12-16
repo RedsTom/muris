@@ -161,6 +161,8 @@ public:
     [[nodiscard]] const std::string& ha_token() const { return settings_.ha_token; }
     [[nodiscard]] const std::string& ha_weather_entity() const { return settings_.ha_weather_entity; }
     void set_ha_config(const std::string& url, const std::string& token, const std::string& weather_entity);
+    /** @brief Apply build-time .env defaults only when no HA config is stored, and persist them. */
+    void apply_baked_ha_defaults(const std::string& url, const std::string& token, const std::string& weather_entity);
     [[nodiscard]] bool is_ha_config_locked() const { return ha_config_locked_; }
     void set_ha_config_locked(bool locked) { ha_config_locked_ = locked; }
 

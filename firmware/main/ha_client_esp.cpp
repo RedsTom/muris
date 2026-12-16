@@ -29,12 +29,6 @@ EspHaClient::~EspHaClient() {
     disconnect();
 }
 
-void EspHaClient::set_default_credentials(const std::string& ws_url, const std::string& token) {
-    std::lock_guard<std::mutex> lock(cmd_mutex_);
-    if (ws_url_.empty()) ws_url_ = ws_url;
-    if (token_.empty()) token_ = token;
-}
-
 void EspHaClient::set_callbacks(Callbacks callbacks) {
     on_conn_ = callbacks.on_conn;
     protocol_.set_callbacks(std::move(callbacks));

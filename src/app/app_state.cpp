@@ -1012,6 +1012,32 @@ void AppState::set_ha_config(const std::string& url, const std::string& token, c
     }
 }
 
+void AppState::apply_baked_ha_defaults(
+    const std::string& url,
+    const std::string& token,
+    const std::string& weather_entity
+) {
+    bool changed = false;
+    if (settings_.ha_url.empty() && settings_.ha_token.empty() &&
+        !url.empty() && !token.empty()) {
+        settings_.ha_url = url;
+        settings_.ha_token = token;
+        changed = true;
+    }
+    if (settings_.ha_weather_entity.empty() && !weather_entity.empty()) {
+        settings_.ha_weather_entity = weather_entity;
+        changed = true;
+    }
+    if (changed) {
+        persist_settings();
+    }
+    if (!ha_config_locked_) {
+        weather_mgr_.set_entity_id(settings_.ha_weather_entity);
+    }
+    weather_dirty_ = true;
+    values_dirty_ = true;
+}
+
 void AppState::set_wifi_credentials(const std::string& ssid, const std::string& password) {
     settings_.wifi_ssid = ssid;
     settings_.wifi_password = password;

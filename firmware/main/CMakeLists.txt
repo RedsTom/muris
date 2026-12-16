@@ -115,7 +115,7 @@ set(MURIS_ENV_HA_TOKEN "")
 set(MURIS_ENV_HA_WEATHER_ENTITY "")
 set(MURIS_ENV_HA_ENERGY_ELEC "")
 set(MURIS_ENV_HA_ENERGY_WATER "")
-set(MURIS_ENV_HA_LOCKED 0)
+set(MURIS_ENV_HA_BAKED 0)
 
 if(NOT MURIS_DISABLE_ENV_BAKE)
     if(EXISTS "${MURIS_DOTENV_PATH}")
@@ -152,8 +152,8 @@ if(NOT MURIS_DISABLE_ENV_BAKE)
     if(NOT MURIS_ENV_HA_URL STREQUAL "" AND NOT MURIS_ENV_HA_TOKEN STREQUAL ""
        AND NOT MURIS_ENV_HA_TOKEN STREQUAL "REMPLACER_PAR_VOTRE_TOKEN_LONGUE_DUREE"
        AND NOT MURIS_ENV_HA_TOKEN STREQUAL "your_long_lived_access_token")
-        set(MURIS_ENV_HA_LOCKED 1)
-        message(WARNING "Muris: baking Home Assistant credentials from .env into firmware (secrets in flash, HA config locked in Settings)")
+        set(MURIS_ENV_HA_BAKED 1)
+        message(WARNING "Muris: baking Home Assistant defaults from .env into firmware (secrets in flash, saved to NVS, editable in Settings)")
     endif()
 else()
     message(STATUS "Muris: .env HA credential baking disabled (-DMURIS_DISABLE_ENV_BAKE=ON); configure HA in Settings")
@@ -167,7 +167,7 @@ endif()
 
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/muris_build_env.h"
 "#pragma once\n"
-"#define MURIS_ENV_HA_LOCKED ${MURIS_ENV_HA_LOCKED}\n"
+"#define MURIS_ENV_HA_BAKED ${MURIS_ENV_HA_BAKED}\n"
 "#define MURIS_ENV_HA_URL \"${MURIS_ENV_HA_URL}\"\n"
 "#define MURIS_ENV_HA_TOKEN \"${MURIS_ENV_HA_TOKEN}\"\n"
 "#define MURIS_ENV_HA_WEATHER_ENTITY \"${MURIS_ENV_HA_WEATHER_ENTITY}\"\n"

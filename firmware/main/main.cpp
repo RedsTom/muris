@@ -38,7 +38,7 @@ struct RuntimeContext {
     std::unique_ptr<ui::UiDashboard> dashboard;
 };
 
-#if MURIS_ENV_HA_LOCKED
+#if MURIS_ENV_HA_BAKED
 std::vector<std::string> split_csv(const char* raw) {
     std::vector<std::string> out;
     if (!raw || raw[0] == '\0') {
@@ -137,14 +137,12 @@ extern "C" void app_main(void) {
     }
 #endif
 
-    // Optional build-time .env Home Assistant credentials. Baking is opt-in
-    // (CMake option MURIS_BAKE_ENV=ON) because it embeds the token in the firmware.
-#if MURIS_ENV_HA_LOCKED
-    ctx->app_state->set_ha_config_locked(true);
-    ctx->ha_client.set_default_credentials(MURIS_ENV_HA_URL, MURIS_ENV_HA_TOKEN);
-    if (MURIS_ENV_HA_WEATHER_ENTITY[0] != '\0') {
-        ctx->app_state->set_weather_entity_id(MURIS_ENV_HA_WEATHER_ENTITY);
-    }
+    // Optional build-time .env Home Assistant defaults. They only preconfigure
+    // the panel when no config is stored, are persisted in NVS (so OTA updates
+    // keep the configuration), and stay editable from Settings.
+#if MURIS_ENV_HA_BAKED
+    ctx->app_state->apply_baked_ha_defaults(
+        MURIS_ENV_HA_URL, MURIS_ENV_HA_TOKEN, MURIS_ENV_HA_WEATHER_ENTITY);
     {
         auto elec = split_csv(MURIS_ENV_HA_ENERGY_ELEC);
         auto water = split_csv(MURIS_ENV_HA_ENERGY_WATER);
@@ -152,24 +150,15 @@ extern "C" void app_main(void) {
             ctx->app_state->set_energy_entities(elec, water);
         }
     }
-#else
-    if (!ctx->app_state->ha_weather_entity().empty()) {
-        ctx->app_state->set_weather_entity_id(ctx->app_state->ha_weather_entity());
-    }
 #endif
 
     // Auto-connect to Home Assistant once Wi-Fi obtains an IP address
     ctx->wifi_mgr.set_ip_ready_callback([ctx](const std::string&) {
-#if MURIS_ENV_HA_LOCKED
-        ESP_LOGI(kTag, "Connecting to Home Assistant (baked from .env)");
-        ctx->ha_client.connect(MURIS_ENV_HA_URL, MURIS_ENV_HA_TOKEN);
-#else
         const auto& url = ctx->app_state->ha_url();
         const auto& token = ctx->app_state->ha_token();
         if (!url.empty() && !token.empty()) {
             ctx->ha_client.connect(url, token);
         }
-#endif
     });
 
     // Build the entire LVGL dashboard under LVGL port lock, render first frame, then turn backlight ON

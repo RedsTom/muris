@@ -126,7 +126,7 @@ Open `http://localhost:8123`, create a long-lived access token in your Home Assi
 
 > **Note:** `firmware/` currently contains the ESP-IDF skeleton and portable `HaWsProtocol` integration; MIPI-DSI (`JD9365`), touch (`GSL3680`), Wi-Fi (`esp_hosted`), and LEDC backlight drivers remain hardware stubs pending on-device bring-up.
 
-> **Secrets:** When the root `.env` contains `HA_URL` and `HA_TOKEN`, the firmware build uses them (the HA settings screen is then locked). These values are also stored in NVS (not encrypted). Use `-DMURIS_DISABLE_ENV_BAKE=ON` to skip the bake and configure Home Assistant from the Settings screen instead.
+> **Secrets:** When the root `.env` contains `HA_URL` and `HA_TOKEN`, the firmware build uses them as defaults: on first boot they preconfigure the panel and are saved in NVS (encrypted), so OTA updates keep the configuration. They stay editable from the Settings screen. Use `-DMURIS_DISABLE_ENV_BAKE=ON` to skip the bake and configure Home Assistant from the Settings screen instead.
 
 ```bash
 cd firmware
