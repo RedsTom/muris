@@ -104,6 +104,15 @@ AppState::AppState(ha::IHaClient& client, ISettingsStore* store, IDeviceCacheSto
       settings_(settings_store_->load()) {
     attach_client();
     apply_settings(settings_);
+    // Migrate a legacy plaintext PIN to the salted hash format on load.
+    if (settings_.pin_hash.empty() && !settings_.settings_pin.empty()) {
+        char salt[48];
+        std::snprintf(salt, sizeof(salt), "%08xlegacy", static_cast<unsigned>(std::time(nullptr)));
+        settings_.pin_salt = salt;
+        settings_.pin_hash = pin_digest(settings_.settings_pin, settings_.pin_salt);
+        settings_.settings_pin.clear();
+        persist_settings();
+    }
     load_device_cache();
 }
 

@@ -118,6 +118,20 @@ TEST_CASE(app_state_backup_export_import) {
     std::remove(kBackupPath);
 }
 
+TEST_CASE(app_state_migrates_legacy_plaintext_pin) {
+    test::MockHaClient client;
+    MemorySettingsStore store;
+    MemoryCacheStore cache;
+    store.stored.settings_pin = "2468";
+    AppState state(client, &store, &cache);
+    CHECK(state.has_settings_pin());
+    CHECK(state.verify_settings_pin("2468"));
+    CHECK(!state.verify_settings_pin("0000"));
+    CHECK(store.stored.settings_pin.empty());
+    CHECK(!store.stored.pin_hash.empty());
+    CHECK(!store.stored.pin_salt.empty());
+}
+
 TEST_CASE(app_state_settings_persist_and_queries) {
     test::MockHaClient client;
     MemorySettingsStore store;
