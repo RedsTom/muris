@@ -159,7 +159,7 @@ void SettingsDevicesTab::open_indoor_sensor_modal() {
         lv_obj_t* btn_close = theme::make_close_button(top, 38);
         lv_obj_add_event_cb(btn_close, [](lv_event_t* e) {
             auto* self = static_cast<SettingsDevicesTab*>(lv_event_get_user_data(e));
-            lv_obj_add_flag(self->indoor_overlay_, LV_OBJ_FLAG_HIDDEN);
+            theme::backdrop_fade_out(self->indoor_overlay_);
         }, LV_EVENT_CLICKED, this);
 
         indoor_wrap_ = lv_obj_create(dlg);
@@ -177,8 +177,7 @@ void SettingsDevicesTab::open_indoor_sensor_modal() {
     }
 
     rebuild_indoor_choices();
-    lv_obj_remove_flag(indoor_overlay_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(indoor_overlay_);
+    theme::backdrop_fade_in(indoor_overlay_);
 }
 
 void SettingsDevicesTab::rebuild_indoor_choices() {
@@ -202,7 +201,7 @@ void SettingsDevicesTab::rebuild_indoor_choices() {
             auto* c = static_cast<IndoorCtx*>(lv_event_get_user_data(e));
             c->tab->state_.set_indoor_temp_entity(c->entity_id);
             c->tab->update_indoor_btn_label();
-            lv_obj_add_flag(c->tab->indoor_overlay_, LV_OBJ_FLAG_HIDDEN);
+            theme::backdrop_fade_out(c->tab->indoor_overlay_);
             if (c->tab->on_sync_ui_) c->tab->on_sync_ui_();
         }, LV_EVENT_CLICKED, ctx);
     };
@@ -446,14 +445,14 @@ void SettingsDevicesTab::open_rename_modal(const std::string& entity_id, const s
         lv_obj_add_event_cb(btn_rst, [](lv_event_t* e) {
             auto* self = static_cast<SettingsDevicesTab*>(lv_event_get_user_data(e));
             self->state_.set_custom_name(self->rename_entity_id_, "");
-            lv_obj_add_flag(self->rename_overlay_, LV_OBJ_FLAG_HIDDEN);
+            theme::backdrop_fade_out(self->rename_overlay_);
         }, LV_EVENT_CLICKED, this);
 
         lv_obj_t* btn_cancel = theme::make_button(row, i18n::kCancel, 0, 46, theme::col_btn(), &font_inter_18);
         lv_obj_set_flex_grow(btn_cancel, 1);
         lv_obj_add_event_cb(btn_cancel, [](lv_event_t* e) {
             auto* self = static_cast<SettingsDevicesTab*>(lv_event_get_user_data(e));
-            lv_obj_add_flag(self->rename_overlay_, LV_OBJ_FLAG_HIDDEN);
+            theme::backdrop_fade_out(self->rename_overlay_);
         }, LV_EVENT_CLICKED, this);
 
         lv_obj_t* btn_ok = theme::make_icon_button(row, icons::kCheck, i18n::kSave, 0, 46, theme::col_green_dark());
@@ -461,7 +460,7 @@ void SettingsDevicesTab::open_rename_modal(const std::string& entity_id, const s
         lv_obj_add_event_cb(btn_ok, [](lv_event_t* e) {
             auto* self = static_cast<SettingsDevicesTab*>(lv_event_get_user_data(e));
             self->state_.set_custom_name(self->rename_entity_id_, lv_textarea_get_text(self->rename_ta_));
-            lv_obj_add_flag(self->rename_overlay_, LV_OBJ_FLAG_HIDDEN);
+            theme::backdrop_fade_out(self->rename_overlay_);
         }, LV_EVENT_CLICKED, this);
 
         lv_obj_t* kb = create_styled_keyboard(rename_overlay_, 290, false);
@@ -469,18 +468,17 @@ void SettingsDevicesTab::open_rename_modal(const std::string& entity_id, const s
         lv_obj_add_event_cb(kb, [](lv_event_t* e) {
             auto* self = static_cast<SettingsDevicesTab*>(lv_event_get_user_data(e));
             self->state_.set_custom_name(self->rename_entity_id_, lv_textarea_get_text(self->rename_ta_));
-            lv_obj_add_flag(self->rename_overlay_, LV_OBJ_FLAG_HIDDEN);
+            theme::backdrop_fade_out(self->rename_overlay_);
         }, LV_EVENT_READY, this);
         lv_obj_add_event_cb(kb, [](lv_event_t* e) {
             auto* self = static_cast<SettingsDevicesTab*>(lv_event_get_user_data(e));
-            lv_obj_add_flag(self->rename_overlay_, LV_OBJ_FLAG_HIDDEN);
+            theme::backdrop_fade_out(self->rename_overlay_);
         }, LV_EVENT_CANCEL, this);
     }
 
     lv_textarea_set_text(rename_ta_, current_name.c_str());
     lv_obj_add_state(rename_ta_, LV_STATE_FOCUSED);
-    lv_obj_remove_flag(rename_overlay_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(rename_overlay_);
+    theme::backdrop_fade_in(rename_overlay_);
 }
 
 } // namespace ui

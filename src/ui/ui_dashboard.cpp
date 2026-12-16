@@ -1016,12 +1016,11 @@ void UiDashboard::open_overflow_dialog() {
         }
     });
 
-    lv_obj_remove_flag(overflow_overlay_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(overflow_overlay_);
+    theme::backdrop_fade_in(overflow_overlay_, LV_OPA_60);
 }
 
 void UiDashboard::close_overflow_dialog() {
-    if (overflow_overlay_) lv_obj_add_flag(overflow_overlay_, LV_OBJ_FLAG_HIDDEN);
+    if (overflow_overlay_) theme::backdrop_fade_out(overflow_overlay_);
 }
 
 void UiDashboard::rebuild_for_theme() {

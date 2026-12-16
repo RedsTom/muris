@@ -253,12 +253,13 @@ void SettingsPersonalizationTab::open_entity_picker(const std::string& type) {
     modal_ = lv_obj_create(parent);
     lv_obj_set_size(modal_, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(modal_, theme::col_backdrop(), 0);
-    lv_obj_set_style_bg_opa(modal_, LV_OPA_60, 0);
+    lv_obj_set_style_bg_opa(modal_, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(modal_, 0, 0);
     lv_obj_set_style_radius(modal_, 0, 0);
     lv_obj_set_flex_flow(modal_, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(modal_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(modal_, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(modal_, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t* card = lv_obj_create(modal_);
     lv_obj_set_size(card, 560, 520);
@@ -403,11 +404,13 @@ void SettingsPersonalizationTab::open_entity_picker(const std::string& type) {
             self->rebuild_widget_choices();
         });
     }, LV_EVENT_CLICKED, this);
+
+    theme::backdrop_fade_in(modal_, LV_OPA_60);
 }
 
 void SettingsPersonalizationTab::close_modal() {
     if (modal_) {
-        lv_obj_delete(modal_);
+        theme::backdrop_fade_out_delete(modal_);
         modal_ = nullptr;
     }
 }

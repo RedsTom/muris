@@ -293,6 +293,74 @@ inline lv_obj_t* make_backdrop(lv_obj_t* parent) {
     return overlay;
 }
 
+inline constexpr uint32_t kBackdropFadeMs = 180;
+
+/** @brief Shared animation callback: fade a modal backdrop background opacity. */
+inline void backdrop_opa_anim_cb(void* var, int32_t v) {
+    lv_obj_set_style_bg_opa(static_cast<lv_obj_t*>(var), static_cast<lv_opa_t>(v), 0);
+}
+
+/** @brief Show a modal backdrop with a fade-in of its dark background. */
+inline void backdrop_fade_in(lv_obj_t* overlay, lv_opa_t target_opa = LV_OPA_70) {
+    if (!overlay) return;
+    const bool hidden = lv_obj_has_flag(overlay, LV_OBJ_FLAG_HIDDEN);
+    const bool fading = lv_anim_get(overlay, backdrop_opa_anim_cb) != nullptr;
+    lv_obj_remove_flag(overlay, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(overlay);
+    if (!hidden && !fading) return;
+    lv_anim_delete(overlay, backdrop_opa_anim_cb);
+    const lv_opa_t from = hidden ? LV_OPA_TRANSP : lv_obj_get_style_bg_opa(overlay, 0);
+    lv_obj_set_style_bg_opa(overlay, from, 0);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, overlay);
+    lv_anim_set_exec_cb(&a, backdrop_opa_anim_cb);
+    lv_anim_set_values(&a, from, target_opa);
+    lv_anim_set_duration(&a, kBackdropFadeMs);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
+}
+
+inline void backdrop_fade_out_impl(lv_obj_t* overlay, bool delete_after) {
+    if (!overlay) return;
+    if (lv_obj_has_flag(overlay, LV_OBJ_FLAG_HIDDEN)) {
+        if (delete_after) lv_obj_delete(overlay);
+        return;
+    }
+    lv_anim_delete(overlay, backdrop_opa_anim_cb);
+    const lv_opa_t from = lv_obj_get_style_bg_opa(overlay, 0);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, overlay);
+    lv_anim_set_exec_cb(&a, backdrop_opa_anim_cb);
+    lv_anim_set_values(&a, from, LV_OPA_TRANSP);
+    lv_anim_set_duration(&a, kBackdropFadeMs);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in);
+    lv_anim_set_user_data(&a, overlay);
+    if (delete_after) {
+        lv_anim_set_completed_cb(&a, [](lv_anim_t* anim) {
+            auto* obj = static_cast<lv_obj_t*>(lv_anim_get_user_data(anim));
+            if (obj) lv_obj_delete(obj);
+        });
+    } else {
+        lv_anim_set_completed_cb(&a, [](lv_anim_t* anim) {
+            auto* obj = static_cast<lv_obj_t*>(lv_anim_get_user_data(anim));
+            if (obj) lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+        });
+    }
+    lv_anim_start(&a);
+}
+
+/** @brief Fade out a modal backdrop background, then hide the overlay. */
+inline void backdrop_fade_out(lv_obj_t* overlay) {
+    backdrop_fade_out_impl(overlay, false);
+}
+
+/** @brief Fade out a modal backdrop background, then delete the overlay. */
+inline void backdrop_fade_out_delete(lv_obj_t* overlay) {
+    backdrop_fade_out_impl(overlay, true);
+}
+
 /** @brief Prevent LVGL default theme from morphing button dimensions/outline on press and enlarge touch hitbox. */
 inline void style_button_no_press_morph(lv_obj_t* btn) {
     lv_obj_set_style_transform_width(btn, 0, LV_STATE_PRESSED);

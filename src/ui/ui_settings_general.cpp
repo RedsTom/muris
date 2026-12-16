@@ -218,7 +218,7 @@ void SettingsGeneralTab::open_ha_config_modal() {
         lv_obj_set_flex_grow(btn_cancel, 1);
         lv_obj_add_event_cb(btn_cancel, [](lv_event_t* e) {
             auto* self = static_cast<SettingsGeneralTab*>(lv_event_get_user_data(e));
-            lv_obj_add_flag(self->ha_cfg_overlay_, LV_OBJ_FLAG_HIDDEN);
+            theme::backdrop_fade_out(self->ha_cfg_overlay_);
         }, LV_EVENT_CLICKED, this);
 
         lv_obj_t* btn_save = theme::make_icon_button(row, icons::kCheck, i18n::kHaConnectBtn, 0, 44, theme::col_green_dark());
@@ -230,14 +230,14 @@ void SettingsGeneralTab::open_ha_config_modal() {
                 lv_textarea_get_text(self->ha_cfg_ta_token_),
                 lv_textarea_get_text(self->ha_cfg_ta_weather_)
             );
-            lv_obj_add_flag(self->ha_cfg_overlay_, LV_OBJ_FLAG_HIDDEN);
+            theme::backdrop_fade_out(self->ha_cfg_overlay_);
         }, LV_EVENT_CLICKED, this);
 
         ha_cfg_kb_ = create_styled_keyboard(ha_cfg_overlay_, 280, false);
         lv_keyboard_set_textarea(ha_cfg_kb_, ha_cfg_ta_url_);
         lv_obj_add_event_cb(ha_cfg_kb_, [](lv_event_t* e) {
             auto* self = static_cast<SettingsGeneralTab*>(lv_event_get_user_data(e));
-            lv_obj_add_flag(self->ha_cfg_overlay_, LV_OBJ_FLAG_HIDDEN);
+            theme::backdrop_fade_out(self->ha_cfg_overlay_);
         }, LV_EVENT_CANCEL, this);
     }
 
@@ -246,8 +246,7 @@ void SettingsGeneralTab::open_ha_config_modal() {
     lv_textarea_set_text(ha_cfg_ta_weather_, state_.ha_weather_entity().c_str());
     lv_obj_add_state(ha_cfg_ta_url_, LV_STATE_FOCUSED);
     lv_keyboard_set_textarea(ha_cfg_kb_, ha_cfg_ta_url_);
-    lv_obj_remove_flag(ha_cfg_overlay_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(ha_cfg_overlay_);
+    theme::backdrop_fade_in(ha_cfg_overlay_);
 }
 
 void SettingsGeneralTab::sync(const app::AppState& state) {

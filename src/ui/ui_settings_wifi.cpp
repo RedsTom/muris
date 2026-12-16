@@ -518,7 +518,7 @@ void SettingsWifiTab::build_wifi_modal() {
 
 void SettingsWifiTab::close_wifi_modal() {
     hide_keyboard();
-    if (wifi_modal_overlay_) lv_obj_add_flag(wifi_modal_overlay_, LV_OBJ_FLAG_HIDDEN);
+    if (wifi_modal_overlay_) theme::backdrop_fade_out(wifi_modal_overlay_);
 }
 
 void SettingsWifiTab::open_wifi_connect_modal(const std::string& ssid, bool ssid_locked, const std::string& preset_password) {
@@ -532,8 +532,7 @@ void SettingsWifiTab::open_wifi_connect_modal(const std::string& ssid, bool ssid
     lv_textarea_set_text(wifi_modal_ta_pass_, preset_password.c_str());
     set_modal_error(nullptr);
 
-    lv_obj_remove_flag(wifi_modal_overlay_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(wifi_modal_overlay_);
+    theme::backdrop_fade_in(wifi_modal_overlay_);
 
     if (!ssid_locked) {
         lv_obj_add_state(wifi_modal_ta_ssid_, LV_STATE_FOCUSED);

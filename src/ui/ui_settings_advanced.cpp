@@ -198,14 +198,14 @@ void SettingsAdvancedTab::open_backup_confirm(bool import) {
         lv_obj_set_flex_grow(btn_cancel, 1);
         lv_obj_add_event_cb(btn_cancel, [](lv_event_t* e) {
             auto* self = static_cast<SettingsAdvancedTab*>(lv_event_get_user_data(e));
-            lv_obj_add_flag(self->backup_overlay_, LV_OBJ_FLAG_HIDDEN);
+            theme::backdrop_fade_out(self->backup_overlay_);
         }, LV_EVENT_CLICKED, this);
 
         lv_obj_t* btn_ok = theme::make_icon_button(row, icons::kCheck, i18n::kBackupConfirm, 0, 44, theme::col_green_dark());
         lv_obj_set_flex_grow(btn_ok, 1);
         lv_obj_add_event_cb(btn_ok, [](lv_event_t* e) {
             auto* self = static_cast<SettingsAdvancedTab*>(lv_event_get_user_data(e));
-            lv_obj_add_flag(self->backup_overlay_, LV_OBJ_FLAG_HIDDEN);
+            theme::backdrop_fade_out(self->backup_overlay_);
             const bool import = self->backup_confirm_import_;
             const auto res = import ? self->state_.import_settings_backup()
                                     : self->state_.export_settings_backup();
@@ -223,8 +223,7 @@ void SettingsAdvancedTab::open_backup_confirm(bool import) {
     }
 
     lv_label_set_text(backup_msg_, backup_confirm_import_ ? i18n::kBackupImportConfirm : i18n::kBackupExportConfirm);
-    lv_obj_remove_flag(backup_overlay_, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_move_foreground(backup_overlay_);
+    theme::backdrop_fade_in(backup_overlay_);
 }
 
 } // namespace ui
