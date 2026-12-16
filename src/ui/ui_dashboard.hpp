@@ -43,6 +43,7 @@ class TopBarView {
 public:
     void build(lv_obj_t* parent);
     void set_visible(bool visible);
+    void set_home_mode(bool home);
     void set_page(const PageDef& def);
     void update_status(const app::AppState& state, const platform::IWifiManager& wifi_mgr);
     void update_clock_text();
@@ -52,6 +53,7 @@ public:
 
 private:
     lv_obj_t* topbar_ = nullptr;
+    lv_obj_t* left_ = nullptr;
     lv_obj_t* ico_ = nullptr;
     lv_obj_t* title_ = nullptr;
     lv_obj_t* alerts_ = nullptr;
@@ -63,6 +65,7 @@ private:
     std::string last_sync_text_;
     int last_ha_icon_state_ = -1;
     int last_wifi_icon_state_ = -1;
+    bool home_mode_ = false;
 };
 
 /** @brief Bottom navigation bar (home, grouped page tabs, sleep, settings). */
@@ -70,10 +73,10 @@ class BottomNavView {
 public:
     using NavFn = std::function<void(PageId)>;
 
-    void build(lv_obj_t* parent, NavFn on_select, std::function<void()> on_sleep);
+    void build(lv_obj_t* parent, NavFn on_select, std::function<void()> on_sleep, std::function<void()> on_overflow);
     void set_lock_screen_mode(bool lock_screen);
     void highlight(PageId active);
-    void update_visible(bool temps, bool weather, bool energy, PageId active, const NavFn& on_select);
+    void update_visible(bool temps, bool weather, bool energy, uint32_t hidden_mask, PageId active, const NavFn& on_select);
     [[nodiscard]] lv_obj_t* root() const { return bottom_bar_; }
 
 private:
@@ -87,6 +90,7 @@ private:
     lv_obj_t* btn_weather_ = nullptr;
     lv_obj_t* btn_energy_ = nullptr;
     lv_obj_t* btn_settings_ = nullptr;
+    lv_obj_t* btn_overflow_ = nullptr;
 };
 
 /** @brief Fullscreen touch-absorber overlay used while the display is asleep. */
@@ -132,12 +136,19 @@ public:
     void wake_up();
 
 private:
+    void build_ui();
+    void destroy_ui();
     void navigate(PageId page);
     void on_tick();
     void sync_values();
     void rebuild_visible_page();
     void update_optional_tabs();
     void update_clock();
+    void update_feedback();
+    void update_banner();
+    void open_overflow_dialog();
+    void close_overflow_dialog();
+    void rebuild_for_theme();
     [[nodiscard]] bool has_pending_updates() const;
 
     app::AppState& state_;
@@ -167,6 +178,17 @@ private:
     std::unique_ptr<EnergyView> energy_view_;
     std::unique_ptr<SettingsView> settings_;
     std::unique_ptr<DeviceDetailModal> device_modal_;
+
+    /* Connection banner, toast, overflow dialog */
+    lv_obj_t* banner_ = nullptr;
+    lv_obj_t* banner_lbl_ = nullptr;
+    lv_obj_t* banner_retry_ = nullptr;
+    lv_obj_t* toast_ = nullptr;
+    lv_obj_t* toast_lbl_ = nullptr;
+    uint32_t toast_until_ms_ = 0;
+    lv_obj_t* overflow_overlay_ = nullptr;
+    lv_obj_t* overflow_list_ = nullptr;
+    bool applied_light_ = false;
 };
 
 } // namespace ui

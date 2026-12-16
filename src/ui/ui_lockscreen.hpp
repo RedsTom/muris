@@ -16,12 +16,12 @@ enum class AmbianceMode {
 };
 
 /**
- * @brief Figma Lock Screen ("Accueil") with dynamic sky color, Day/Night
- * mountain landscape, giant clock, weather icon + range, and snow overlay.
+ * @brief Home / Lock Screen ("Accueil") with dynamic sky, Day/Night mountains,
+ * giant clock, and one optional translucent widget in place of the weather.
  */
 class LockScreenView {
 public:
-    LockScreenView(lv_obj_t* parent, const app::AppState& state);
+    LockScreenView(lv_obj_t* parent, app::AppState& state);
     ~LockScreenView();
 
     LockScreenView(const LockScreenView&) = delete;
@@ -33,13 +33,18 @@ public:
     void set_ambiance(AmbianceMode mode);
     [[nodiscard]] AmbianceMode ambiance() const { return ambiance_; }
 
-    /** @brief Refresh clock, date, sky, mountains, snow animation, and weather from AppState. */
-    void sync(const app::AppState& state);
+    /** @brief Refresh clock, date, sky, mountains, weather effects and the home widget. */
+    void sync(app::AppState& state);
 
 private:
     void build_header();
+    void build_sun_layer();
+    void build_cloud_layer();
+    void build_rain_layer();
     void build_snow_layer();
-    void step_snow();
+    void rebuild_widget(app::AppState& state);
+    void step_fx();
+    void update_fx_state(bool sun, bool clouds, bool rain, bool snow);
     [[nodiscard]] bool is_night() const;
 
     struct Snowflake {
@@ -49,32 +54,63 @@ private:
         int8_t speed = 2;
     };
 
-    static constexpr std::size_t kSnowflakeCount = 36;
+    struct RainDrop {
+        lv_obj_t* streak = nullptr;
+        int16_t x = 0;
+        int16_t y = 0;
+        int8_t speed = 14;
+        int8_t drift = -1;
+    };
 
+    struct Cloud {
+        lv_obj_t* root = nullptr;
+        int32_t x_milli = 0;
+        int16_t y = 0;
+        int16_t w = 190;
+        int16_t h = 76;
+        int16_t speed_milli = 500;
+    };
+
+    static constexpr std::size_t kSnowflakeCount = 36;
+    static constexpr std::size_t kRainDropCount = 48;
+    static constexpr std::size_t kCloudCount = 5;
+    static constexpr std::size_t kSunRayCount = 8;
+    static constexpr int16_t kSunCx = 690;
+    static constexpr int16_t kSunCy = 140;
+
+    app::AppState* state_ = nullptr;
     lv_obj_t* root_ = nullptr;
+    lv_obj_t* header_ = nullptr;
+    lv_obj_t* dt_col_ = nullptr;
+    lv_obj_t* widget_slot_ = nullptr;
+    lv_obj_t* sun_layer_ = nullptr;
+    lv_obj_t* cloud_layer_ = nullptr;
+    lv_obj_t* rain_layer_ = nullptr;
     lv_obj_t* snow_layer_ = nullptr;
-    lv_timer_t* snow_timer_ = nullptr;
+    lv_obj_t* sun_disc_ = nullptr;
+    std::array<lv_obj_t*, kSunRayCount> sun_rays_{};
+    lv_timer_t* fx_timer_ = nullptr;
     std::array<Snowflake, kSnowflakeCount> snowflakes_{};
+    std::array<RainDrop, kRainDropCount> raindrops_{};
+    std::array<Cloud, kCloudCount> clouds_{};
+    int sun_angle_ = 0;
+    uint32_t fx_tick_ = 0;
+    bool sun_active_ = false;
+    bool clouds_active_ = false;
+    bool rain_active_ = false;
     bool snow_active_ = false;
     lv_obj_t* img_mountains_ = nullptr;
     lv_obj_t* lbl_date_ = nullptr;
     lv_obj_t* lbl_time_ = nullptr;
-    lv_obj_t* weather_row_ = nullptr;
-    lv_obj_t* lbl_weather_title_ = nullptr;
-    lv_obj_t* lbl_weather_range_ = nullptr;
-    lv_obj_t* img_weather_ = nullptr;
 
     AmbianceMode ambiance_ = AmbianceMode::Auto;
     bool auto_night_ = false;
 
-    // Last applied values: avoid invalidating the full-screen lockscreen every 250 ms.
     std::string last_date_;
     std::string last_time_;
-    std::string last_weather_title_;
-    std::string last_weather_range_;
+    std::string last_widget_sig_;
     int last_sky_key_ = -1;
     int last_mountain_key_ = -1;
-    int last_weather_key_ = -2;
 };
 
 } // namespace ui
