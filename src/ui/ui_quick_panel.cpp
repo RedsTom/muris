@@ -197,16 +197,6 @@ void QuickPanel::build(
         if (self->on_state_changed_) self->on_state_changed_();
     }, LV_EVENT_VALUE_CHANGED, this);
 
-    // Thin divider with a double gap to separate display controls from actions.
-    lv_obj_t* divider = lv_obj_create(card_);
-    lv_obj_set_size(divider, LV_PCT(100), 1);
-    lv_obj_set_style_bg_color(divider, theme::col_border(), 0);
-    lv_obj_set_style_bg_opa(divider, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(divider, 0, 0);
-    lv_obj_set_style_radius(divider, 0, 0);
-    lv_obj_remove_flag(divider, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(divider, LV_OBJ_FLAG_SCROLLABLE);
-
     lv_obj_t* night_row = theme::make_row(card_, 44, LV_FLEX_ALIGN_SPACE_BETWEEN);
     lv_obj_remove_flag(night_row, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_t* n_left = theme::make_row(night_row, 44, LV_FLEX_ALIGN_START);
@@ -232,6 +222,16 @@ void QuickPanel::build(
         self->update_night_label();
         if (self->on_state_changed_) self->on_state_changed_();
     }, LV_EVENT_VALUE_CHANGED, this);
+
+    // Thin divider with a double gap to separate display controls from actions.
+    lv_obj_t* divider = lv_obj_create(card_);
+    lv_obj_set_size(divider, LV_PCT(100), 1);
+    lv_obj_set_style_bg_color(divider, theme::col_border(), 0);
+    lv_obj_set_style_bg_opa(divider, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(divider, 0, 0);
+    lv_obj_set_style_radius(divider, 0, 0);
+    lv_obj_remove_flag(divider, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(divider, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t* actions = theme::make_row(card_, 56, LV_FLEX_ALIGN_START);
     lv_obj_remove_flag(actions, LV_OBJ_FLAG_CLICKABLE);
@@ -302,9 +302,19 @@ void QuickPanel::update_brightness_label(int value) {
 
 void QuickPanel::update_night_label() {
     if (!night_lbl_) return;
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), i18n::kNightModeLabel, state_.night_brightness());
-    lv_label_set_text(night_lbl_, buf);
+    lv_label_set_text(night_lbl_, i18n::kNightModeLabel);
+}
+
+void QuickPanel::set_home_mode(bool home) {
+    if (!handle_) return;
+    if (home) {
+        // Light translucent pill so it blends with the lock screen sky.
+        lv_obj_set_style_bg_color(handle_, theme::col_on_sky(), 0);
+        lv_obj_set_style_bg_opa(handle_, LV_OPA_50, 0);
+    } else {
+        lv_obj_set_style_bg_color(handle_, theme::col_border(), 0);
+        lv_obj_set_style_bg_opa(handle_, LV_OPA_COVER, 0);
+    }
 }
 
 void QuickPanel::sync_controls() {

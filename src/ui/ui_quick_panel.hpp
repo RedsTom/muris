@@ -49,6 +49,9 @@ public:
     /** @brief Hide the panel (slide-up animation). */
     void close();
 
+    /** @brief Style the top handle for the home (lock) screen sky or a normal top bar. */
+    void set_home_mode(bool home);
+
     [[nodiscard]] bool is_open() const;
 
 private:

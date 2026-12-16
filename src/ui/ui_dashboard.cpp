@@ -696,6 +696,7 @@ void UiDashboard::select_page(PageId page) {
     const bool is_lock = (page == PageId::LockScreen);
     topbar_.set_visible(true);
     topbar_.set_home_mode(is_lock);
+    quick_panel_.set_home_mode(is_lock);
     nav_.set_lock_screen_mode(is_lock);
 
     if (const PageDef* def = find_page_def(page)) {

@@ -174,7 +174,7 @@ void SettingsDisplayTab::build_brightness_card() {
         }, LV_EVENT_CLICKED, ctx);
     }
 
-    // Auto night mode brightness row (22h-7h)
+    // Auto night mode row
     lv_obj_t* night_row = theme::make_row(card, LV_SIZE_CONTENT, LV_FLEX_ALIGN_SPACE_BETWEEN);
     lv_obj_set_style_pad_column(night_row, 14, 0);
 
@@ -241,9 +241,7 @@ void SettingsDisplayTab::build_theme_card() {
 
 void SettingsDisplayTab::update_night_label() {
     if (!lbl_night_mode_) return;
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), i18n::kNightModeLabel, state_.night_brightness());
-    lv_label_set_text(lbl_night_mode_, buf);
+    lv_label_set_text(lbl_night_mode_, i18n::kNightModeLabel);
 }
 
 void SettingsDisplayTab::refresh() {
