@@ -334,10 +334,13 @@ void WeatherView::rebuild_contents(const app::AppState& state) {
         lv_obj_set_style_bg_opa(strip, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(strip, 0, 0);
         lv_obj_set_style_pad_all(strip, 0, 0);
-        lv_obj_set_style_pad_bottom(strip, 4, 0);
+        // Reserve a margin under the cards so the horizontal scrollbar never overlaps them.
+        lv_obj_set_style_pad_bottom(strip, 12, 0);
         lv_obj_set_style_pad_column(strip, 10, 0);
         lv_obj_set_flex_flow(strip, LV_FLEX_FLOW_ROW);
+        lv_obj_set_scroll_dir(strip, LV_DIR_HOR);
         lv_obj_set_scrollbar_mode(strip, LV_SCROLLBAR_MODE_AUTO);
+        lv_obj_set_style_pad_all(strip, 0, LV_PART_SCROLLBAR);
 
         const std::size_t count = std::min<std::size_t>(w.hourly_forecast.size(), 24);
         hours_.reserve(count);
@@ -391,7 +394,7 @@ void WeatherView::rebuild_contents(const app::AppState& state) {
         lv_obj_set_style_bg_opa(list, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(list, 0, 0);
         lv_obj_set_style_pad_all(list, 0, 0);
-        lv_obj_set_style_pad_row(list, 8, 0);
+        lv_obj_set_style_pad_row(list, 6, 0);
         lv_obj_set_style_pad_right(list, 8, 0);
         lv_obj_set_style_pad_bottom(list, 4, 0);
         lv_obj_set_flex_flow(list, LV_FLEX_FLOW_COLUMN);
@@ -403,9 +406,11 @@ void WeatherView::rebuild_contents(const app::AppState& state) {
             theme::style_card(row);
             lv_obj_set_style_radius(row, 12, 0);
             lv_obj_set_width(row, LV_PCT(100));
-            lv_obj_set_height(row, 54);
+            lv_obj_set_height(row, 44);
+            lv_obj_set_style_min_height(row, 44, 0);
+            lv_obj_set_flex_grow(row, 1);
             lv_obj_set_style_pad_hor(row, 18, 0);
-            lv_obj_set_style_pad_ver(row, 4, 0);
+            lv_obj_set_style_pad_ver(row, 2, 0);
             lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
             lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 
