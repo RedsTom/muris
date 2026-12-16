@@ -138,7 +138,8 @@ bool EspOtaPlatform::start_manifest_fetch(const std::string& url, std::string& e
         check_error_.clear();
     }
     auto* job = new ManifestJob{this, url};
-    if (xTaskCreate(&EspOtaPlatform::manifest_task, "muris_ota_check", 8192, job, 3, nullptr) != pdPASS) {
+    // TLS handshake + certificate bundle need more than 8 KB of stack on ESP32-P4.
+    if (xTaskCreate(&EspOtaPlatform::manifest_task, "muris_ota_check", 16384, job, 3, nullptr) != pdPASS) {
         delete job;
         check_running_.store(false);
         error = "task create failed";
@@ -186,7 +187,7 @@ bool EspOtaPlatform::start_install(const std::string& url, const std::string& sh
         error_.clear();
     }
     auto* job = new InstallJob{this, url, sha256};
-    if (xTaskCreate(&EspOtaPlatform::install_task, "muris_ota", 8192, job, 3, nullptr) != pdPASS) {
+    if (xTaskCreate(&EspOtaPlatform::install_task, "muris_ota", 16384, job, 3, nullptr) != pdPASS) {
         delete job;
         running_.store(false);
         error = "task create failed";
