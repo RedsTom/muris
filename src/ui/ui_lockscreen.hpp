@@ -51,24 +51,28 @@ private:
         lv_obj_t* dot = nullptr;
         int16_t x = 0;
         int16_t y = 0;
-        int8_t speed = 2;
+        int32_t y_milli = 0; ///< milli-pixels
+        int16_t speed = 20;  ///< px per second
     };
 
     struct RainDrop {
         lv_obj_t* streak = nullptr;
         int16_t x = 0;
         int16_t y = 0;
-        int8_t speed = 14;
-        int8_t drift = -1;
+        int32_t x_milli = 0; ///< milli-pixels
+        int32_t y_milli = 0; ///< milli-pixels
+        int16_t speed = 300; ///< px per second
+        int16_t drift = -20; ///< px per second
     };
 
     struct Cloud {
         lv_obj_t* root = nullptr;
-        int32_t x_milli = 0;
+        int32_t x_milli = 0;     ///< milli-pixels
         int16_t y = 0;
         int16_t w = 190;
         int16_t h = 76;
-        int16_t speed_milli = 500;
+        int32_t speed_milli = 24000; ///< milli-pixels per second
+        int16_t last_x = 0;          ///< last integer x applied to the widget
     };
 
     static constexpr std::size_t kSnowflakeCount = 36;
@@ -94,7 +98,12 @@ private:
     std::array<RainDrop, kRainDropCount> raindrops_{};
     std::array<Cloud, kCloudCount> clouds_{};
     int sun_angle_ = 0;
-    uint32_t fx_tick_ = 0;
+    int32_t sun_angle_acc_ = 0;
+    std::array<int16_t, kSunRayCount> sun_ray_x_{};
+    std::array<int16_t, kSunRayCount> sun_ray_y_{};
+    std::array<int16_t, kSunRayCount> sun_ray_ang_{};
+    std::array<bool, kSunRayCount> sun_ray_init_{};
+    uint32_t last_fx_ms_ = 0;
     bool sun_active_ = false;
     bool clouds_active_ = false;
     bool rain_active_ = false;

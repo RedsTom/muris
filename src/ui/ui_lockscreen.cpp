@@ -22,7 +22,7 @@ constexpr lv_coord_t kHeaderPadTop = 120;
 constexpr lv_coord_t kHeaderPadBottom = 36;
 constexpr lv_coord_t kSnowLayerH = 560;
 constexpr int16_t kSnowResetY = 545;
-constexpr uint32_t kSnowTickMs = 25;
+constexpr uint32_t kFxTickMs = 16;
 
 bool is_stormy(app::WeatherCondition cond) {
     return cond == app::WeatherCondition::Rainy ||
@@ -63,7 +63,7 @@ LockScreenView::LockScreenView(lv_obj_t* parent, app::AppState& state) : state_(
 
     fx_timer_ = lv_timer_create([](lv_timer_t* t) {
         static_cast<LockScreenView*>(lv_timer_get_user_data(t))->step_fx();
-    }, kSnowTickMs, this);
+    }, kFxTickMs, this);
     lv_timer_pause(fx_timer_);
 
     sync(state);
@@ -173,12 +173,15 @@ void LockScreenView::build_cloud_layer() {
         c.h = static_cast<int16_t>((76 * scales[i]) / 100);
         const int32_t slot = static_cast<int32_t>(i) * (theme::kScreenWidth / kCloudCount);
         c.x_milli = (slot + static_cast<int32_t>(next_rand() % 170) - 40) * 1000;
-        c.speed_milli = static_cast<int16_t>(300 + (next_rand() % 120));
+        // 20..32 px/s so the slow drift advances about one pixel every one or two
+        // 16 ms frames instead of jumping once every ~150 ms.
+        c.speed_milli = 20000 + static_cast<int32_t>(next_rand() % 12000);
+        c.last_x = static_cast<int16_t>(c.x_milli / 1000);
         c.root = lv_image_create(cloud_layer_);
         lv_image_set_src(c.root, &img_cloud);
         lv_obj_set_size(c.root, c.w, c.h);
         lv_image_set_inner_align(c.root, LV_IMAGE_ALIGN_STRETCH);
-        lv_obj_set_pos(c.root, c.x_milli / 1000, c.y);
+        lv_obj_set_pos(c.root, c.last_x, c.y);
         lv_obj_remove_flag(c.root, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_set_style_opa(c.root, static_cast<lv_opa_t>(112 + (next_rand() % 40)), 0);
     }
@@ -204,8 +207,10 @@ void LockScreenView::build_rain_layer() {
         const int16_t len = static_cast<int16_t>(12 + (next_rand() % 14));
         r.x = static_cast<int16_t>(next_rand() % (theme::kScreenWidth - 24) + 12);
         r.y = static_cast<int16_t>(next_rand() % (kSnowResetY - 5));
-        r.speed = static_cast<int8_t>(12 + (next_rand() % 11));
-        r.drift = -1;
+        r.x_milli = static_cast<int32_t>(r.x) * 1000;
+        r.y_milli = static_cast<int32_t>(r.y) * 1000;
+        r.speed = static_cast<int16_t>((12 + (next_rand() % 11)) * 20);
+        r.drift = -20;
         r.streak = lv_obj_create(rain_layer_);
         lv_obj_set_size(r.streak, 2, len);
         lv_obj_set_pos(r.streak, r.x, r.y);
@@ -240,7 +245,8 @@ void LockScreenView::build_snow_layer() {
         const int16_t size = static_cast<int16_t>(4 + (next_rand() % 7));
         sf.x = static_cast<int16_t>(next_rand() % (theme::kScreenWidth - 16));
         sf.y = static_cast<int16_t>(next_rand() % (kSnowResetY - 5));
-        sf.speed = static_cast<int8_t>(1 + (size / 3));
+        sf.y_milli = static_cast<int32_t>(sf.y) * 1000;
+        sf.speed = static_cast<int16_t>((1 + (size / 3)) * 20);
 
         sf.dot = lv_obj_create(snow_layer_);
         lv_obj_set_size(sf.dot, size, size);
@@ -254,55 +260,85 @@ void LockScreenView::build_snow_layer() {
 }
 
 void LockScreenView::step_fx() {
-    const bool slow_frame = ((fx_tick_++ & 1u) == 0u);
-    if (slow_frame && snow_active_) {
+    const uint32_t now = lv_tick_get();
+    uint32_t dt = last_fx_ms_ ? lv_tick_elaps(last_fx_ms_) : 0;
+    last_fx_ms_ = now;
+    if (dt == 0) return;
+    if (dt > 80) dt = 80; // clamp after a sleep/resume or a long stall
+    const int32_t dt_milli = static_cast<int32_t>(dt);
+
+    if (snow_active_) {
         for (auto& sf : snowflakes_) {
             if (!sf.dot) continue;
-            sf.y += sf.speed;
-            if (sf.y > kSnowResetY) sf.y = -10;
-            lv_obj_set_y(sf.dot, sf.y);
+            sf.y_milli += static_cast<int32_t>(sf.speed) * dt_milli;
+            if (sf.y_milli > static_cast<int32_t>(kSnowResetY) * 1000) sf.y_milli = -10000;
+            const int16_t ny = static_cast<int16_t>(sf.y_milli / 1000);
+            if (ny != sf.y) {
+                sf.y = ny;
+                lv_obj_set_y(sf.dot, ny);
+            }
         }
     }
 
-    if (slow_frame && rain_active_) {
+    if (rain_active_) {
         for (auto& r : raindrops_) {
             if (!r.streak) continue;
-            r.y += r.speed;
-            r.x += r.drift;
-            if (r.y > kSnowResetY) r.y = -24;
-            if (r.x < -10) r.x = theme::kScreenWidth + 10;
-            lv_obj_set_pos(r.streak, r.x, r.y);
+            r.y_milli += static_cast<int32_t>(r.speed) * dt_milli;
+            r.x_milli += static_cast<int32_t>(r.drift) * dt_milli;
+            if (r.y_milli > static_cast<int32_t>(kSnowResetY) * 1000) r.y_milli = -24000;
+            if (r.x_milli < -10000) r.x_milli = static_cast<int32_t>(theme::kScreenWidth + 10) * 1000;
+            const int16_t nx = static_cast<int16_t>(r.x_milli / 1000);
+            const int16_t ny = static_cast<int16_t>(r.y_milli / 1000);
+            if (nx != r.x || ny != r.y) {
+                r.x = nx;
+                r.y = ny;
+                lv_obj_set_pos(r.streak, nx, ny);
+            }
         }
     }
 
-    if (slow_frame && clouds_active_) {
+    if (clouds_active_) {
         for (auto& c : clouds_) {
             if (!c.root) continue;
-            c.x_milli += c.speed_milli;
+            c.x_milli += c.speed_milli * dt_milli / 1000;
             if (c.x_milli > (theme::kScreenWidth + 20) * 1000) {
-                c.x_milli = -(c.w + 10) * 1000;
+                c.x_milli = -(static_cast<int32_t>(c.w) + 10) * 1000;
             }
-            lv_obj_set_x(c.root, c.x_milli / 1000);
+            const int16_t nx = static_cast<int16_t>(c.x_milli / 1000);
+            if (nx != c.last_x) {
+                c.last_x = nx;
+                lv_obj_set_x(c.root, nx);
+            }
         }
     }
 
     if (sun_active_) {
-        sun_angle_ = (sun_angle_ + 2) % 3600;
+        sun_angle_acc_ += 80 * dt_milli; // 8 deg/s, in tenths of a degree
+        sun_angle_ = static_cast<int>((sun_angle_acc_ / 1000) % 3600);
         const double ang = sun_angle_ / 10.0 * 3.14159265358979323846 / 180.0;
         for (std::size_t i = 0; i < kSunRayCount; ++i) {
             lv_obj_t* ray = sun_rays_[i];
             if (!ray) continue;
             const double a = ang + static_cast<double>(i) * (3.14159265358979323846 / 4.0);
-            const int cx = kSunCx + static_cast<int>(std::lround(std::sin(a) * 46.0));
-            const int cy = kSunCy - static_cast<int>(std::lround(std::cos(a) * 46.0));
-            lv_obj_set_pos(ray, cx - 2, cy - 9);
-            const int deg10 = (sun_angle_ + static_cast<int>(i) * 450) % 3600;
-            lv_obj_set_style_transform_angle(ray, deg10, 0);
+            const int16_t cx = static_cast<int16_t>(kSunCx + std::lround(std::sin(a) * 46.0));
+            const int16_t cy = static_cast<int16_t>(kSunCy - std::lround(std::cos(a) * 46.0));
+            const int16_t deg10 = static_cast<int16_t>((sun_angle_ + static_cast<int>(i) * 450) % 3600);
+            if (!sun_ray_init_[i] || cx != sun_ray_x_[i] || cy != sun_ray_y_[i]) {
+                lv_obj_set_pos(ray, cx - 2, cy - 9);
+                sun_ray_x_[i] = cx;
+                sun_ray_y_[i] = cy;
+            }
+            if (!sun_ray_init_[i] || deg10 != sun_ray_ang_[i]) {
+                lv_obj_set_style_transform_angle(ray, deg10, 0);
+                sun_ray_ang_[i] = deg10;
+            }
+            sun_ray_init_[i] = true;
         }
     }
 }
 
 void LockScreenView::update_fx_state(bool sun, bool clouds, bool rain, bool snow) {
+    const bool was_animating = sun_active_ || clouds_active_ || rain_active_ || snow_active_;
     auto toggle = [](lv_obj_t* layer, bool& active, bool want) {
         if (!layer || want == active) return;
         active = want;
@@ -314,8 +350,13 @@ void LockScreenView::update_fx_state(bool sun, bool clouds, bool rain, bool snow
     toggle(rain_layer_, rain_active_, rain);
     toggle(snow_layer_, snow_active_, snow);
     if (!fx_timer_) return;
-    if (sun_active_ || clouds_active_ || rain_active_ || snow_active_) lv_timer_resume(fx_timer_);
-    else lv_timer_pause(fx_timer_);
+    const bool animating = sun_active_ || clouds_active_ || rain_active_ || snow_active_;
+    if (animating) {
+        if (!was_animating) last_fx_ms_ = 0;
+        lv_timer_resume(fx_timer_);
+    } else {
+        lv_timer_pause(fx_timer_);
+    }
 }
 
 void LockScreenView::set_ambiance(AmbianceMode mode) {
