@@ -31,6 +31,44 @@ struct ManifestJob {
     std::string url;
 };
 
+// Open the request and follow HTTP 3xx redirects (GitHub release assets redirect
+// to objects.githubusercontent.com). The low-level open/fetch_headers API does
+// not follow redirects automatically; only esp_http_client_perform does.
+bool http_open_following_redirects(
+    esp_http_client_handle_t client,
+    int max_redirects,
+    int64_t& content_len,
+    std::string& error
+) {
+    for (int redirects = 0; ; ++redirects) {
+        esp_err_t err = esp_http_client_open(client, 0);
+        if (err != ESP_OK) {
+            error = esp_err_to_name(err);
+            return false;
+        }
+        content_len = esp_http_client_fetch_headers(client);
+        const int status = esp_http_client_get_status_code(client);
+        if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+            if (redirects >= max_redirects) {
+                error = "too many redirects";
+                return false;
+            }
+            if (esp_http_client_set_redirection(client) != ESP_OK) {
+                error = "redirect failed";
+                return false;
+            }
+            esp_http_client_close(client);
+            esp_http_client_prepare(client);
+            continue;
+        }
+        if (status < 200 || status >= 300) {
+            error = "http " + std::to_string(status);
+            return false;
+        }
+        return true;
+    }
+}
+
 bool http_get(const std::string& url, int timeout_ms, std::string& body, std::string& error) {
     esp_http_client_config_t cfg = {};
     cfg.url = url.c_str();
@@ -45,16 +83,8 @@ bool http_get(const std::string& url, int timeout_ms, std::string& body, std::st
         error = "http init failed";
         return false;
     }
-    esp_err_t err = esp_http_client_open(client, 0);
-    if (err != ESP_OK) {
-        error = esp_err_to_name(err);
-        esp_http_client_cleanup(client);
-        return false;
-    }
-    esp_http_client_fetch_headers(client);
-    const int status = esp_http_client_get_status_code(client);
-    if (status < 200 || status >= 300) {
-        error = "http " + std::to_string(status);
+    int64_t content_len = 0;
+    if (!http_open_following_redirects(client, 5, content_len, error)) {
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
         return false;
@@ -196,17 +226,12 @@ void EspOtaPlatform::install_task(void* arg) {
         fail("http init failed");
         return;
     }
-    if (esp_http_client_open(client, 0) != ESP_OK) {
-        esp_http_client_cleanup(client);
-        fail("http open failed");
-        return;
-    }
-    const int content_len = esp_http_client_fetch_headers(client);
-    const int status = esp_http_client_get_status_code(client);
-    if (status < 200 || status >= 300) {
+    int64_t content_len = 0;
+    std::string open_error;
+    if (!http_open_following_redirects(client, 5, content_len, open_error)) {
         esp_http_client_close(client);
         esp_http_client_cleanup(client);
-        fail("http " + std::to_string(status));
+        fail(open_error.empty() ? "http open failed" : open_error);
         return;
     }
 
