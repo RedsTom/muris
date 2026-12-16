@@ -12,8 +12,8 @@ namespace {
 
 constexpr lv_coord_t kTriggerHeight = 48;
 constexpr lv_coord_t kSwipeThreshold = 60;
-constexpr uint32_t kSheetOpenMs = 220;
-constexpr uint32_t kSheetCloseMs = 180;
+constexpr uint32_t kSheetOpenMs = 260;
+constexpr uint32_t kSheetCloseMs = 240;
 constexpr lv_opa_t kBackdropOpa = LV_OPA_70;
 
 } // namespace
@@ -45,12 +45,12 @@ void QuickPanel::build(
     lv_obj_add_flag(trigger_, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_remove_flag(trigger_, LV_OBJ_FLAG_SCROLLABLE);
 
-    // Visible hint bar centered in the top bar (one third of the screen wide).
+    // Small grabber pill centered in the top bar, same look as the sheet grabber.
     handle_ = lv_obj_create(trigger_);
-    lv_obj_set_size(handle_, theme::kScreenWidth / 3, 6);
-    lv_obj_align(handle_, LV_ALIGN_TOP_MID, 0, 6);
-    lv_obj_set_style_bg_color(handle_, theme::col_text_muted(), 0);
-    lv_obj_set_style_bg_opa(handle_, LV_OPA_70, 0);
+    lv_obj_set_size(handle_, 64, 5);
+    lv_obj_align(handle_, LV_ALIGN_TOP_MID, 0, 21);
+    lv_obj_set_style_bg_color(handle_, theme::col_border(), 0);
+    lv_obj_set_style_bg_opa(handle_, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(handle_, 3, 0);
     lv_obj_set_style_border_width(handle_, 0, 0);
     lv_obj_remove_flag(handle_, LV_OBJ_FLAG_CLICKABLE);
@@ -105,8 +105,8 @@ void QuickPanel::build(
     lv_obj_set_style_border_side(card_, LV_BORDER_SIDE_BOTTOM, 0);
     lv_obj_set_style_border_width(card_, 1, 0);
     lv_obj_set_style_pad_hor(card_, 40, 0);
-    lv_obj_set_style_pad_top(card_, 12, 0);
-    lv_obj_set_style_pad_bottom(card_, 28, 0);
+    lv_obj_set_style_pad_top(card_, 26, 0);
+    lv_obj_set_style_pad_bottom(card_, 14, 0);
     lv_obj_set_style_pad_row(card_, 16, 0);
     lv_obj_set_flex_flow(card_, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(card_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -143,11 +143,6 @@ void QuickPanel::build(
                 lv_coord_t y = dy;
                 if (h > 0 && y < -h) y = -h;
                 lv_obj_set_y(self->card_, y);
-                if (h > 0) {
-                    const int32_t remain = static_cast<int32_t>(h + y);
-                    const lv_opa_t opa = static_cast<lv_opa_t>((kBackdropOpa * remain) / h);
-                    lv_obj_set_style_bg_opa(self->overlay_, opa, 0);
-                }
             }
         } else if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
             if (!self->dragging_) return;
@@ -165,18 +160,6 @@ void QuickPanel::build(
     lv_obj_add_event_cb(card_, handle_card, LV_EVENT_PRESSING, this);
     lv_obj_add_event_cb(card_, handle_card, LV_EVENT_RELEASED, this);
     lv_obj_add_event_cb(card_, handle_card, LV_EVENT_PRESS_LOST, this);
-
-    // Grabber pill hinting that the sheet can be dragged up to close.
-    lv_obj_t* grab_row = theme::make_row(card_, 14, LV_FLEX_ALIGN_CENTER);
-    lv_obj_remove_flag(grab_row, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_t* grabber = lv_obj_create(grab_row);
-    lv_obj_set_size(grabber, 64, 5);
-    lv_obj_set_style_bg_color(grabber, theme::col_border(), 0);
-    lv_obj_set_style_bg_opa(grabber, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(grabber, 3, 0);
-    lv_obj_set_style_border_width(grabber, 0, 0);
-    lv_obj_remove_flag(grabber, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(grabber, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t* b_row = theme::make_row(card_, 32, LV_FLEX_ALIGN_SPACE_BETWEEN);
     lv_obj_remove_flag(b_row, LV_OBJ_FLAG_CLICKABLE);
@@ -213,6 +196,16 @@ void QuickPanel::build(
         self->update_brightness_label(val);
         if (self->on_state_changed_) self->on_state_changed_();
     }, LV_EVENT_VALUE_CHANGED, this);
+
+    // Thin divider with a double gap to separate display controls from actions.
+    lv_obj_t* divider = lv_obj_create(card_);
+    lv_obj_set_size(divider, LV_PCT(100), 1);
+    lv_obj_set_style_bg_color(divider, theme::col_border(), 0);
+    lv_obj_set_style_bg_opa(divider, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(divider, 0, 0);
+    lv_obj_set_style_radius(divider, 0, 0);
+    lv_obj_remove_flag(divider, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(divider, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t* night_row = theme::make_row(card_, 44, LV_FLEX_ALIGN_SPACE_BETWEEN);
     lv_obj_remove_flag(night_row, LV_OBJ_FLAG_CLICKABLE);
@@ -259,6 +252,18 @@ void QuickPanel::build(
         close();
         if (on_resync_) on_resync_();
     });
+
+    // Bottom grabber pill hinting that the sheet can be dragged up to close.
+    lv_obj_t* grab_row = theme::make_row(card_, 14, LV_FLEX_ALIGN_CENTER);
+    lv_obj_remove_flag(grab_row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_t* grabber = lv_obj_create(grab_row);
+    lv_obj_set_size(grabber, 64, 5);
+    lv_obj_set_style_bg_color(grabber, theme::col_border(), 0);
+    lv_obj_set_style_bg_opa(grabber, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(grabber, 3, 0);
+    lv_obj_set_style_border_width(grabber, 0, 0);
+    lv_obj_remove_flag(grabber, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(grabber, LV_OBJ_FLAG_SCROLLABLE);
 
     update_brightness_label(state_.brightness());
     update_night_label();
@@ -315,33 +320,18 @@ void QuickPanel::sync_controls() {
 void QuickPanel::snap_back() {
     if (!card_ || !overlay_) return;
     lv_anim_delete(card_, nullptr);
-    lv_anim_delete(overlay_, nullptr);
     const lv_coord_t from_y = lv_obj_get_y(card_);
-    if (from_y != 0) {
-        lv_anim_t a;
-        lv_anim_init(&a);
-        lv_anim_set_var(&a, card_);
-        lv_anim_set_exec_cb(&a, [](void* var, int32_t v) {
-            lv_obj_set_y(static_cast<lv_obj_t*>(var), static_cast<lv_coord_t>(v));
-        });
-        lv_anim_set_values(&a, from_y, 0);
-        lv_anim_set_duration(&a, 160);
-        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
-        lv_anim_start(&a);
-    }
-    const lv_opa_t from_opa = lv_obj_get_style_bg_opa(overlay_, 0);
-    if (from_opa != kBackdropOpa) {
-        lv_anim_t b;
-        lv_anim_init(&b);
-        lv_anim_set_var(&b, overlay_);
-        lv_anim_set_exec_cb(&b, [](void* var, int32_t v) {
-            lv_obj_set_style_bg_opa(static_cast<lv_obj_t*>(var), static_cast<lv_opa_t>(v), 0);
-        });
-        lv_anim_set_values(&b, from_opa, kBackdropOpa);
-        lv_anim_set_duration(&b, 160);
-        lv_anim_set_path_cb(&b, lv_anim_path_ease_out);
-        lv_anim_start(&b);
-    }
+    if (from_y == 0) return;
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, card_);
+    lv_anim_set_exec_cb(&a, [](void* var, int32_t v) {
+        lv_obj_set_y(static_cast<lv_obj_t*>(var), static_cast<lv_coord_t>(v));
+    });
+    lv_anim_set_values(&a, from_y, 0);
+    lv_anim_set_duration(&a, 180);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_start(&a);
 }
 
 void QuickPanel::open() {
@@ -351,11 +341,10 @@ void QuickPanel::open() {
     dragging_ = false;
     dragged_ = false;
     lv_anim_delete(card_, nullptr);
-    lv_anim_delete(overlay_, nullptr);
+    lv_obj_set_style_bg_opa(overlay_, kBackdropOpa, 0);
     lv_obj_remove_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(overlay_);
     lv_obj_set_y(card_, 0);
-    lv_obj_set_style_bg_opa(overlay_, LV_OPA_TRANSP, 0);
     lv_obj_update_layout(card_);
     const lv_coord_t h = lv_obj_get_height(card_);
     if (h > 0) {
@@ -368,19 +357,9 @@ void QuickPanel::open() {
         });
         lv_anim_set_values(&a, -h, 0);
         lv_anim_set_duration(&a, kSheetOpenMs);
-        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
         lv_anim_start(&a);
     }
-    lv_anim_t b;
-    lv_anim_init(&b);
-    lv_anim_set_var(&b, overlay_);
-    lv_anim_set_exec_cb(&b, [](void* var, int32_t v) {
-        lv_obj_set_style_bg_opa(static_cast<lv_obj_t*>(var), static_cast<lv_opa_t>(v), 0);
-    });
-    lv_anim_set_values(&b, LV_OPA_TRANSP, kBackdropOpa);
-    lv_anim_set_duration(&b, kSheetOpenMs);
-    lv_anim_set_path_cb(&b, lv_anim_path_ease_out);
-    lv_anim_start(&b);
 }
 
 void QuickPanel::close() {
@@ -390,12 +369,9 @@ void QuickPanel::close() {
     dragging_ = false;
     dragged_ = false;
     lv_anim_delete(card_, nullptr);
-    lv_anim_delete(overlay_, nullptr);
     const lv_coord_t h = lv_obj_get_height(card_);
     const lv_coord_t from_y = lv_obj_get_y(card_);
     const lv_coord_t to_y = -(h > 0 ? h : 1);
-    const lv_opa_t from_opa = lv_obj_get_style_bg_opa(overlay_, 0);
-
     lv_anim_t a;
     lv_anim_init(&a);
     lv_anim_set_var(&a, card_);
@@ -404,28 +380,16 @@ void QuickPanel::close() {
     });
     lv_anim_set_values(&a, from_y, to_y);
     lv_anim_set_duration(&a, kSheetCloseMs);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_in);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
     lv_anim_set_user_data(&a, this);
     lv_anim_set_completed_cb(&a, [](lv_anim_t* anim) {
         auto* self = static_cast<QuickPanel*>(lv_anim_get_user_data(anim));
         if (!self || !self->overlay_ || !self->card_) return;
         lv_obj_add_flag(self->overlay_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_y(self->card_, 0);
-        lv_obj_set_style_bg_opa(self->overlay_, kBackdropOpa, 0);
         self->closing_ = false;
     });
     lv_anim_start(&a);
-
-    lv_anim_t b;
-    lv_anim_init(&b);
-    lv_anim_set_var(&b, overlay_);
-    lv_anim_set_exec_cb(&b, [](void* var, int32_t v) {
-        lv_obj_set_style_bg_opa(static_cast<lv_obj_t*>(var), static_cast<lv_opa_t>(v), 0);
-    });
-    lv_anim_set_values(&b, from_opa, LV_OPA_TRANSP);
-    lv_anim_set_duration(&b, kSheetCloseMs);
-    lv_anim_set_path_cb(&b, lv_anim_path_ease_in);
-    lv_anim_start(&b);
 }
 
 bool QuickPanel::is_open() const {
