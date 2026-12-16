@@ -56,9 +56,19 @@ struct AlarmCardView {
 struct TempSensorCardView {
     std::string entity_id;
     lv_obj_t* value_lbl = nullptr;
+    lv_obj_t* chart = nullptr;
 
     /** @brief Synchronize sensor numeric value and unit label. */
     void sync(const app::TempSensorEntity& entity) const;
+};
+
+/** @brief Widget handles for a scene or script quick-action card. */
+struct ActionCardView {
+    std::string entity_id;
+    lv_obj_t* status_lbl = nullptr;
+
+    /** @brief Synchronize running/available status. */
+    void sync(const app::ActionEntity& entity) const;
 };
 
 /** @brief Widget handles for a robot vacuum card. */
@@ -132,8 +142,15 @@ TempSensorCardView create_temp_sensor_card(
     const app::TempSensorEntity& entity,
     const std::string& area_name = {},
     bool show_sensor_name = true,
-    DeviceDetailModal* modal = nullptr
+    DeviceDetailModal* modal = nullptr,
+    app::AppState* state = nullptr
 );
+
+/** @brief Update the sensor card sparkline from cached history (hides it when empty). */
+void sync_sensor_sparkline(TempSensorCardView& view, const app::SensorHistory* history);
+
+/** @brief Create a scene/script card (tap runs the action). */
+ActionCardView create_action_card(lv_obj_t* parent, app::AppState& state, const app::ActionEntity& entity);
 
 /** @brief Create a robot vacuum card with Start/Pause/Dock buttons and room-cleaning modal. */
 VacuumCardView create_vacuum_card(

@@ -29,6 +29,7 @@ void ControlPanelView::rebuild_room_menu() {
     for (const auto& b : state_.binary_sensors()) if (!state_.is_entity_hidden(b.entity_id)) used_areas.insert(b.area_id);
     for (const auto& a : state_.alarms())         if (!state_.is_entity_hidden(a.entity_id)) used_areas.insert(a.area_id);
     for (const auto& v : state_.vacuums())        if (!state_.is_entity_hidden(v.entity_id)) used_areas.insert(v.area_id);
+    for (const auto& a : state_.actions())        if (!state_.is_entity_hidden(a.entity_id)) used_areas.insert(a.area_id);
 
     rebuild_room_nav(layout_.drawer, state_.areas(), used_areas, active_area_id_, room_nav_items_,
         [this](const std::string& aid) { select_room(aid); });
@@ -50,25 +51,28 @@ void ControlPanelView::rebuild_type_pills() {
     const bool has_sensors = has_any_in(state_.binary_sensors());
     const bool has_alarms  = has_any_in(state_.alarms());
     const bool has_vacuums = has_any_in(state_.vacuums());
+    const bool has_scenes  = has_any_in(state_.actions());
 
     if ((active_type_ == DeviceTypeFilter::Lights && !has_lights) ||
         (active_type_ == DeviceTypeFilter::Covers && !has_covers) ||
         (active_type_ == DeviceTypeFilter::Locks && !has_locks) ||
         (active_type_ == DeviceTypeFilter::Sensors && !has_sensors) ||
         (active_type_ == DeviceTypeFilter::Alarms && !has_alarms) ||
-        (active_type_ == DeviceTypeFilter::Vacuums && !has_vacuums)) {
+        (active_type_ == DeviceTypeFilter::Vacuums && !has_vacuums) ||
+        (active_type_ == DeviceTypeFilter::Scenes && !has_scenes)) {
         active_type_ = DeviceTypeFilter::All;
     }
 
     struct TypeDef { DeviceTypeFilter filter; const char* icon; const char* label; bool visible; };
     const TypeDef defs[] = {
-        {DeviceTypeFilter::All,       icons::kMenu,    i18n::kFilterAll,       true},
+        {DeviceTypeFilter::All,       icons::kLayoutGrid, i18n::kFilterAll,       true},
         {DeviceTypeFilter::Lights,    icons::kSun,     i18n::kFilterLights,    has_lights},
-        {DeviceTypeFilter::Covers,    icons::kArrowUp, i18n::kFilterCovers,    has_covers},
+        {DeviceTypeFilter::Covers,    icons::kBlinds,  i18n::kFilterCovers,    has_covers},
         {DeviceTypeFilter::Locks,     icons::kLock,    i18n::kFilterLocks,     has_locks},
         {DeviceTypeFilter::Sensors,   icons::kEye,     i18n::kFilterSensors,   has_sensors},
         {DeviceTypeFilter::Alarms,    icons::kShield,  i18n::kFilterAlarms,    has_alarms},
-        {DeviceTypeFilter::Vacuums,   icons::kBolt,    i18n::kFilterVacuums,   has_vacuums},
+        {DeviceTypeFilter::Vacuums,   icons::kBot,     i18n::kFilterVacuums,   has_vacuums},
+        {DeviceTypeFilter::Scenes,    icons::kClapperboard, i18n::kFilterScenes, has_scenes},
     };
 
     for (const auto& d : defs) {
@@ -96,6 +100,7 @@ void ControlPanelView::rebuild_grid() {
     sensor_views_.clear();
     alarm_views_.clear();
     vacuum_views_.clear();
+    action_views_.clear();
 
     const auto matches = [&](const std::string& entity_id, const std::string& area_id) {
         if (state_.is_entity_hidden(entity_id)) return false;
@@ -128,9 +133,11 @@ void ControlPanelView::rebuild_grid() {
         [&](const auto& a) { alarm_views_.push_back(create_alarm_card(layout_.grid, state_, a, modal_)); });
     append_group(DeviceTypeFilter::Vacuums, i18n::kSecVacuums, state_.vacuums(),
         [&](const auto& v) { vacuum_views_.push_back(create_vacuum_card(layout_.grid, state_, v, modal_)); });
+    append_group(DeviceTypeFilter::Scenes, i18n::kSecScenes, state_.actions(),
+        [&](const auto& a) { action_views_.push_back(create_action_card(layout_.grid, state_, a)); });
 
     if (light_views_.empty() && cover_views_.empty() && lock_views_.empty() &&
-        sensor_views_.empty() && alarm_views_.empty() && vacuum_views_.empty()) {
+        sensor_views_.empty() && alarm_views_.empty() && vacuum_views_.empty() && action_views_.empty()) {
         if (state_.is_loading_devices()) {
             lv_obj_t* wrap = lv_obj_create(layout_.grid);
             lv_obj_set_size(wrap, LV_PCT(100), LV_PCT(100));
@@ -177,6 +184,7 @@ void ControlPanelView::sync_values() {
     for (const auto& v : sensor_views_) if (const auto* e = state_.find_binary_sensor(v.entity_id)) v.sync(*e);
     for (const auto& v : alarm_views_)  if (const auto* e = state_.find_alarm(v.entity_id))         v.sync(*e);
     for (const auto& v : vacuum_views_) if (const auto* e = state_.find_vacuum(v.entity_id))        v.sync(*e);
+    for (const auto& v : action_views_) if (const auto* e = state_.find_action(v.entity_id))        v.sync(*e);
 }
 
 void ControlPanelView::defer_refresh(bool rooms, bool pills, bool grid) {

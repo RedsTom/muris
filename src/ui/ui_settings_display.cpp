@@ -6,7 +6,10 @@
 #include "assets/ui_fonts.h"
 #include "ui_theme.hpp"
 
+#include <algorithm>
 #include <cstdio>
+#include <utility>
+#include <vector>
 
 namespace ui {
 namespace {
@@ -30,6 +33,34 @@ struct TimeoutCtx {
     std::size_t idx;
 };
 
+const char* widget_type_label(const std::string& type) {
+    if (type == "clock") return i18n::kWidgetClock;
+    if (type == "weather") return i18n::kWidgetWeather;
+    if (type == "scenes") return i18n::kWidgetScenes;
+    if (type == "lights") return i18n::kWidgetLights;
+    if (type == "sensors") return i18n::kWidgetSensors;
+    if (type == "energy") return i18n::kWidgetEnergy;
+    if (type == "alerts") return i18n::kWidgetAlerts;
+    return type.c_str();
+}
+
+struct ThemeCtx { SettingsDisplayTab* tab; bool light; };
+struct NavSwitchCtx { SettingsDisplayTab* tab; uint32_t bit; };
+struct WidgetActionCtx { SettingsDisplayTab* tab; std::size_t idx; int action; };
+struct TypeCtx { SettingsDisplayTab* tab; std::string type; };
+struct EntityCtx { SettingsDisplayTab* tab; std::string type; std::string entity_id; };
+
+const char* nav_label_for_bit(uint32_t bit) {
+    switch (bit) {
+        case 1: return i18n::kNavControlPanel;
+        case 2: return i18n::kNavTemperatures;
+        case 3: return i18n::kNavWeather;
+        case 4: return i18n::kNavEnergy;
+        case 5: return i18n::kNavSettings;
+        default: return "";
+    }
+}
+
 } // namespace
 
 SettingsDisplayTab::SettingsDisplayTab(
@@ -47,6 +78,7 @@ SettingsDisplayTab::SettingsDisplayTab(
 
     build_ambiance_card();
     build_brightness_card();
+    build_theme_card();
 }
 
 void SettingsDisplayTab::build_ambiance_card() {
@@ -187,6 +219,26 @@ void SettingsDisplayTab::build_brightness_card() {
     }
 }
 
+void SettingsDisplayTab::build_theme_card() {
+    lv_obj_t* card = settings::make_card(root_, 16);
+    theme::make_card_header(card, icons::kPalette, i18n::kThemeCard, theme::col_primary());
+
+    lv_obj_t* row = theme::make_row(card, 46, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_column(row, 10, 0);
+    const char* labels[2] = {i18n::kThemeDark, i18n::kThemeLight};
+    for (int i = 0; i < 2; ++i) {
+        lv_obj_t* b = theme::make_button(row, labels[i], 0, 42,
+            (state_.light_theme() == (i == 1)) ? theme::col_btn_active() : theme::col_btn());
+        lv_obj_set_flex_grow(b, 1);
+        theme_btns_[static_cast<std::size_t>(i)] = b;
+        auto* ctx = theme::attach_ctx(b, ThemeCtx{this, i == 1});
+        lv_obj_add_event_cb(b, [](lv_event_t* e) {
+            auto* c = static_cast<ThemeCtx*>(lv_event_get_user_data(e));
+            c->tab->state_.set_light_theme(c->light);
+        }, LV_EVENT_CLICKED, ctx);
+    }
+}
+
 void SettingsDisplayTab::update_night_label() {
     if (!lbl_night_mode_) return;
     char buf[64];
@@ -195,6 +247,12 @@ void SettingsDisplayTab::update_night_label() {
 }
 
 void SettingsDisplayTab::refresh() {
+    for (int i = 0; i < 2; ++i) {
+        if (theme_btns_[static_cast<std::size_t>(i)]) {
+            lv_obj_set_style_bg_color(theme_btns_[static_cast<std::size_t>(i)],
+                (state_.light_theme() == (i == 1)) ? theme::col_btn_active() : theme::col_btn(), 0);
+        }
+    }
     if (lbl_brightness_) {
         char buf[16];
         std::snprintf(buf, sizeof(buf), "%d%%", state_.brightness());

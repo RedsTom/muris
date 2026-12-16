@@ -45,16 +45,30 @@ void SettingsSecurityTab::build_pin_card() {
     lv_obj_add_event_cb(btn_pin_set_, [](lv_event_t* e) {
         auto* self = static_cast<SettingsSecurityTab*>(lv_event_get_user_data(e));
         if (!self->modal_) return;
-        self->modal_->open_pin_prompt(
-            icons::kLock, theme::col_amber(), i18n::kPinLockCard, i18n::kPinEnterNew,
-            [self](const std::string& pin) {
-                if (!is_valid_pin_format(pin)) return false; // shows error and retries
-                self->state_.set_settings_pin(pin);
-                if (!self->state_.verify_settings_pin(pin)) return false;
-                self->update_pin_ui();
-                return true;
-            }
-        );
+        auto ask_new = [self](const std::string& current) {
+            self->modal_->open_pin_prompt(
+                icons::kLock, theme::col_amber(), i18n::kPinLockCard, i18n::kPinEnterNew,
+                [self, current](const std::string& pin) {
+                    if (!is_valid_pin_format(pin)) return false; // shows error and retries
+                    self->state_.set_settings_pin(pin, current);
+                    if (!self->state_.verify_settings_pin(pin)) return false;
+                    self->update_pin_ui();
+                    return true;
+                }
+            );
+        };
+        if (self->state_.has_settings_pin()) {
+            self->modal_->open_pin_prompt(
+                icons::kLock, theme::col_amber(), i18n::kPinLockCard, i18n::kPinEnterSettings,
+                [self, ask_new](const std::string& current) {
+                    if (!self->state_.verify_settings_pin(current)) return false;
+                    ask_new(current);
+                    return true;
+                }
+            );
+        } else {
+            ask_new("");
+        }
     }, LV_EVENT_CLICKED, this);
 
     btn_pin_disable_ = theme::make_button(row, i18n::kPinDisableBtn, 0, 44, theme::col_red_dark(), &font_inter_18);
@@ -62,6 +76,7 @@ void SettingsSecurityTab::build_pin_card() {
     lv_obj_add_event_cb(btn_pin_disable_, [](lv_event_t* e) {
         auto* self = static_cast<SettingsSecurityTab*>(lv_event_get_user_data(e));
         if (!self->modal_) {
+            if (self->state_.has_settings_pin()) return;
             self->state_.set_settings_pin("");
             self->update_pin_ui();
             return;
@@ -71,7 +86,7 @@ void SettingsSecurityTab::build_pin_card() {
             icons::kLock, theme::col_red(), i18n::kPinLockCard, i18n::kPinEnterSettings,
             [self](const std::string& pin) {
                 if (!self->state_.verify_settings_pin(pin)) return false;
-                self->state_.set_settings_pin("");
+                self->state_.set_settings_pin("", pin);
                 self->update_pin_ui();
                 return true;
             }

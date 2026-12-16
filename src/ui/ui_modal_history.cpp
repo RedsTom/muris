@@ -53,7 +53,7 @@ private:
 
         if (h.loading) {
             lv_obj_t* lbl = lv_label_create(body_);
-            lv_label_set_text(lbl, i18n::kLoadingShort);
+            lv_label_set_text(lbl, i18n::kHistoryLoading);
             lv_obj_set_style_text_font(lbl, &font_inter_18, 0);
             lv_obj_set_style_text_color(lbl, theme::col_text_muted(), 0);
             return;

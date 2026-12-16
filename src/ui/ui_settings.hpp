@@ -7,6 +7,7 @@
 #include "ui_settings_advanced.hpp"
 #include "ui_settings_devices.hpp"
 #include "ui_settings_display.hpp"
+#include "ui_settings_personalization.hpp"
 #include "ui_settings_general.hpp"
 #include "ui_settings_security.hpp"
 #include "ui_settings_wifi.hpp"
@@ -24,6 +25,7 @@ enum class SettingsTab : std::size_t {
     Devices,
     Wifi,
     Display,
+    Personalization,
     Security,
     Advanced,
     Count
@@ -83,6 +85,7 @@ private:
 
     std::unique_ptr<SettingsGeneralTab> status_tab_;
     std::unique_ptr<SettingsDisplayTab> display_tab_;
+    std::unique_ptr<SettingsPersonalizationTab> personalization_tab_;
     std::unique_ptr<SettingsDevicesTab> devices_tab_;
     std::unique_ptr<SettingsSecurityTab> security_tab_;
     std::unique_ptr<SettingsWifiTab> wifi_tab_;

@@ -38,7 +38,7 @@ DeviceDetailModal::DeviceDetailModal(lv_obj_t* parent, app::AppState& state) : s
     lv_obj_set_flex_grow(title_wrap, 1);
 
     icon_lbl_ = lv_label_create(title_wrap);
-    lv_obj_set_style_text_font(icon_lbl_, &font_feather_22, 0);
+    lv_obj_set_style_text_font(icon_lbl_, &font_lucide_22, 0);
     lv_obj_set_style_text_color(icon_lbl_, theme::col_primary(), 0);
 
     lv_obj_t* text_col = theme::make_col(title_wrap, 2, LV_FLEX_ALIGN_START);
@@ -114,7 +114,7 @@ void DeviceDetailModal::open_light(const std::string& entity_id) {
 void DeviceDetailModal::open_cover(const std::string& entity_id) {
     const auto* c = state_.find_cover(entity_id);
     if (!c) return;
-    begin_open(icons::kSliders, theme::col_primary(), c->name, state_.area_name(c->area_id));
+    begin_open(icons::kBlinds, theme::col_primary(), c->name, state_.area_name(c->area_id));
     active_body_ = make_cover_modal_body(body_, state_, entity_id);
     sync();
 }
@@ -148,7 +148,7 @@ void DeviceDetailModal::open_pin_prompt(
 void DeviceDetailModal::open_vacuum(const std::string& entity_id) {
     const auto* v = state_.find_vacuum(entity_id);
     if (!v) return;
-    begin_open(icons::kBolt, theme::col_primary(), v->name, state_.area_name(v->area_id));
+    begin_open(icons::kBot, theme::col_primary(), v->name, state_.area_name(v->area_id));
     active_body_ = make_vacuum_modal_body(body_, state_, entity_id, [this]() { close(); });
     sync();
 }

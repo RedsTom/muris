@@ -46,6 +46,7 @@ SettingsView::SettingsView(
     devices_tab_  = std::make_unique<SettingsDevicesTab>(content_, state, on_sync_ui);
     wifi_tab_     = std::make_unique<SettingsWifiTab>(content_, state, wifi_mgr);
     display_tab_  = std::make_unique<SettingsDisplayTab>(content_, state, backlight, lockscreen, on_sync_ui);
+    personalization_tab_ = std::make_unique<SettingsPersonalizationTab>(content_, state, on_sync_ui);
     security_tab_ = std::make_unique<SettingsSecurityTab>(content_, state, modal);
     advanced_tab_ = std::make_unique<SettingsAdvancedTab>(content_, state, [this] { refresh_all(); });
 
@@ -53,6 +54,7 @@ SettingsView::SettingsView(
     pages_[static_cast<std::size_t>(SettingsTab::Devices)]  = devices_tab_->root();
     pages_[static_cast<std::size_t>(SettingsTab::Wifi)]     = wifi_tab_->root();
     pages_[static_cast<std::size_t>(SettingsTab::Display)]  = display_tab_->root();
+    pages_[static_cast<std::size_t>(SettingsTab::Personalization)] = personalization_tab_->root();
     pages_[static_cast<std::size_t>(SettingsTab::Security)] = security_tab_->root();
     pages_[static_cast<std::size_t>(SettingsTab::Advanced)] = advanced_tab_->root();
 
@@ -74,10 +76,11 @@ void SettingsView::build_drawer() {
     lv_obj_remove_flag(drawer_, LV_OBJ_FLAG_SCROLLABLE);
 
     static constexpr const char* kIcons[] = {
-        icons::kHome, icons::kMenu, icons::kWifi, icons::kSun, icons::kLock, icons::kSliders
+        icons::kHome, icons::kPlug, icons::kWifi, icons::kMonitor, icons::kPaintbrush, icons::kLock, icons::kSliders
     };
     static constexpr const char* kLabels[] = {
-        i18n::kTabGeneral, i18n::kTabDevices, i18n::kTabWifi, i18n::kTabDisplay, i18n::kTabSecurity, i18n::kTabAdvanced
+        i18n::kTabGeneral, i18n::kTabDevices, i18n::kTabWifi, i18n::kTabDisplay,
+        i18n::kPersonalizationCard, i18n::kTabSecurity, i18n::kTabAdvanced
     };
 
     for (std::size_t i = 0; i < static_cast<std::size_t>(SettingsTab::Count); ++i) {
@@ -96,7 +99,7 @@ void SettingsView::build_drawer() {
 
         lv_obj_t* ico = lv_label_create(b);
         lv_label_set_text(ico, kIcons[i]);
-        lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+        lv_obj_set_style_text_font(ico, &font_lucide_22, 0);
         lv_obj_set_style_text_color(ico, theme::col_text(), 0);
 
         lv_obj_t* lbl = lv_label_create(b);

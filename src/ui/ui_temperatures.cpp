@@ -104,7 +104,7 @@ void TemperaturesView::rebuild_pills() {
 
     struct PillDef { TempsTypeFilter filter; const char* icon; const char* label; bool visible; };
     const PillDef defs[] = {
-        {TempsTypeFilter::All,          icons::kMenu,        i18n::kFilterAll,          true},
+        {TempsTypeFilter::All,          icons::kLayoutGrid,  i18n::kFilterAll,          true},
         {TempsTypeFilter::Thermostats,  icons::kSliders,     i18n::kFilterThermostats,  has_climates},
         {TempsTypeFilter::Temperatures, icons::kThermometer, i18n::kFilterTemperatures, has_temps},
         {TempsTypeFilter::Humidity,     icons::kDroplet,     i18n::kFilterHumidity,     has_hum},
@@ -176,7 +176,7 @@ void TemperaturesView::rebuild_grid() {
                 auto it = counts.find(s.area_id);
                 const bool multiple_in_room = (it != counts.end() && it->second > 1);
                 sensor_views_.push_back(create_temp_sensor_card(
-                    layout_.grid, s, state_.area_name(s.area_id), multiple_in_room, modal_));
+                    layout_.grid, s, state_.area_name(s.area_id), multiple_in_room, modal_, &state_));
             }
         }
     };
@@ -212,10 +212,15 @@ void TemperaturesView::sync_values() {
     for (const auto& v : climate_views_) {
         if (const auto* c = state_.find_climate(v.entity_id)) v.sync(*c);
     }
+    std::vector<std::string> ids;
+    ids.reserve(sensor_views_.size());
     for (const auto& v : sensor_views_) {
         auto it = sensor_index_.find(v.entity_id);
         if (it != sensor_index_.end() && it->second) v.sync(*it->second);
+        ids.push_back(v.entity_id);
+        sync_sensor_sparkline(const_cast<TempSensorCardView&>(v), state_.history_for(v.entity_id));
     }
+    state_.request_sensor_histories(ids);
 }
 
 void TemperaturesView::defer_refresh(bool rooms, bool pills, bool grid) {

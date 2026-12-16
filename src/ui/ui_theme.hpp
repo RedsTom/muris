@@ -12,7 +12,7 @@ namespace ui::theme {
 
 inline constexpr lv_coord_t kScreenWidth   = 1280;
 inline constexpr lv_coord_t kScreenHeight  = 800;
-inline constexpr lv_coord_t kTopbarHeight  = 76;
+inline constexpr lv_coord_t kTopbarHeight  = 48;
 inline constexpr lv_coord_t kBottomBarY    = 715;
 inline constexpr lv_coord_t kBottomBarH    = 85;
 inline constexpr lv_coord_t kPanelHeight   = kBottomBarY - kTopbarHeight;
@@ -45,17 +45,39 @@ inline constexpr lv_coord_t kBinarySensorCardH = 132;
 inline constexpr lv_coord_t kVacuumCardW       = 440;
 inline constexpr lv_coord_t kVacuumCardH       = 140;
 
-/* Modern dark slate palette */
-inline lv_color_t col_bg()          { return lv_color_hex(0x14161D); }
-inline lv_color_t col_bar()         { return lv_color_hex(0x191C24); }
-inline lv_color_t col_surface()     { return lv_color_hex(0x1E222D); }
-inline lv_color_t col_surface_alt() { return lv_color_hex(0x272C3A); }
-inline lv_color_t col_btn()         { return lv_color_hex(0x232734); }
-inline lv_color_t col_btn_active()  { return lv_color_hex(0x31384A); }
-inline lv_color_t col_border()      { return lv_color_hex(0x32384A); }
-inline lv_color_t col_text()        { return lv_color_hex(0xF8FAFC); }
-inline lv_color_t col_text_muted()  { return lv_color_hex(0x94A3B8); }
-inline lv_color_t col_backdrop()    { return lv_color_hex(0x000000); }
+/* Runtime palette (dark / light) so every screen can switch theme by rebuilding. */
+struct Palette {
+    uint32_t bg, bar, surface, surface_alt, btn, btn_active, border, text, text_muted, backdrop;
+    uint32_t primary, amber, amber_dark, green, green_dark, red, red_dark;
+};
+
+inline constexpr Palette kDarkPalette = {
+    0x14161D, 0x191C24, 0x1E222D, 0x272C3A, 0x232734, 0x31384A, 0x32384A, 0xF8FAFC, 0x94A3B8, 0x000000,
+    0x0FBCF9, 0xF59E0B, 0x452B08, 0x10B981, 0x064E3B, 0xEF4444, 0x4C1118
+};
+inline constexpr Palette kLightPalette = {
+    0xF1F5F9, 0xFFFFFF, 0xFFFFFF, 0xE2E8F0, 0xE8EDF4, 0xCFE8F7, 0xCBD5E1, 0x0F172A, 0x64748B, 0x0F172A,
+    0x0284C7, 0xB45309, 0xFDE68A, 0x059669, 0xA7F3D0, 0xDC2626, 0xFECACA
+};
+
+inline bool g_light_theme = false;
+inline void set_theme(bool light) { g_light_theme = light; }
+inline bool is_light_theme() { return g_light_theme; }
+inline const Palette& palette() { return g_light_theme ? kLightPalette : kDarkPalette; }
+
+inline lv_color_t col_bg()          { return lv_color_hex(palette().bg); }
+inline lv_color_t col_bar()         { return lv_color_hex(palette().bar); }
+inline lv_color_t col_surface()     { return lv_color_hex(palette().surface); }
+inline lv_color_t col_surface_alt() { return lv_color_hex(palette().surface_alt); }
+inline lv_color_t col_btn()         { return lv_color_hex(palette().btn); }
+inline lv_color_t col_btn_active()  { return lv_color_hex(palette().btn_active); }
+inline lv_color_t col_border()      { return lv_color_hex(palette().border); }
+inline lv_color_t col_text()        { return lv_color_hex(palette().text); }
+inline lv_color_t col_text_muted()  { return lv_color_hex(palette().text_muted); }
+inline lv_color_t col_backdrop()    { return lv_color_hex(palette().backdrop); }
+
+/* Fixed colors for the lock-screen sky overlay (always light text on the sky). */
+inline lv_color_t col_on_sky()      { return lv_color_hex(0xF8FAFC); }
 
 /* Lock Screen sky colors */
 inline lv_color_t col_sky_day_sun()     { return lv_color_hex(0x0FBCF9); }
@@ -64,13 +86,13 @@ inline lv_color_t col_sky_night_sun()   { return lv_color_hex(0x171750); }
 inline lv_color_t col_sky_night_storm() { return lv_color_hex(0x272740); }
 
 /* Semantic accents */
-inline lv_color_t col_primary()     { return lv_color_hex(0x0FBCF9); }
-inline lv_color_t col_amber()       { return lv_color_hex(0xF59E0B); }
-inline lv_color_t col_amber_dark()  { return lv_color_hex(0x452B08); }
-inline lv_color_t col_green()       { return lv_color_hex(0x10B981); }
-inline lv_color_t col_green_dark()  { return lv_color_hex(0x064E3B); }
-inline lv_color_t col_red()         { return lv_color_hex(0xEF4444); }
-inline lv_color_t col_red_dark()    { return lv_color_hex(0x4C1118); }
+inline lv_color_t col_primary()     { return lv_color_hex(palette().primary); }
+inline lv_color_t col_amber()       { return lv_color_hex(palette().amber); }
+inline lv_color_t col_amber_dark()  { return lv_color_hex(palette().amber_dark); }
+inline lv_color_t col_green()       { return lv_color_hex(palette().green); }
+inline lv_color_t col_green_dark()  { return lv_color_hex(palette().green_dark); }
+inline lv_color_t col_red()         { return lv_color_hex(palette().red); }
+inline lv_color_t col_red_dark()    { return lv_color_hex(palette().red_dark); }
 
 /**
  * @brief Allocate a heap context bound to an LVGL object's lifetime (deleted on LV_EVENT_DELETE).
@@ -246,7 +268,7 @@ inline lv_obj_t* make_card_header(
 
     lv_obj_t* ico = lv_label_create(hdr);
     lv_label_set_text(ico, icon_utf8);
-    lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+    lv_obj_set_style_text_font(ico, &font_lucide_22, 0);
     lv_obj_set_style_text_color(ico, icon_color, 0);
 
     lv_obj_t* lbl = lv_label_create(hdr);
@@ -329,7 +351,7 @@ inline lv_obj_t* make_close_button(lv_obj_t* parent, lv_coord_t size = 42, lv_co
 
     lv_obj_t* ico = lv_label_create(btn);
     lv_label_set_text(ico, icons::kX);
-    lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+    lv_obj_set_style_text_font(ico, &font_lucide_22, 0);
     lv_obj_set_style_text_color(ico, col_text_muted(), 0);
     lv_obj_center(ico);
     return btn;
@@ -359,7 +381,7 @@ inline lv_obj_t* make_icon_button(
 
     lv_obj_t* ico = lv_label_create(btn);
     lv_label_set_text(ico, icon_utf8);
-    lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+    lv_obj_set_style_text_font(ico, &font_lucide_22, 0);
     lv_obj_set_style_text_color(ico, col_text(), 0);
 
     lv_obj_t* lbl = lv_label_create(btn);
@@ -382,7 +404,7 @@ inline lv_obj_t* make_square_icon_button(
 
     lv_obj_t* ico = lv_label_create(btn);
     lv_label_set_text(ico, icon_utf8);
-    lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+    lv_obj_set_style_text_font(ico, &font_lucide_22, 0);
     lv_obj_set_style_text_color(ico, col_text(), 0);
     lv_obj_center(ico);
     return btn;

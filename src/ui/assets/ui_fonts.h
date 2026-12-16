@@ -6,8 +6,8 @@
 extern "C" {
 #endif
 
-LV_FONT_DECLARE(font_feather_22);
-LV_FONT_DECLARE(font_feather_44);
+LV_FONT_DECLARE(font_lucide_22);
+LV_FONT_DECLARE(font_lucide_44);
 LV_FONT_DECLARE(font_outfit_18);
 LV_FONT_DECLARE(font_outfit_24);
 LV_FONT_DECLARE(font_outfit_32);
@@ -27,31 +27,46 @@ LV_FONT_DECLARE(font_outfit_128);
 
 namespace ui::icons {
 
-/* Official Feather Icons (feather-icons / react-native-vector-icons Feather.ttf) */
-inline constexpr const char* kArrowDown   = "\xEF\x84\x8C"; /* 0xf10c arrow-down */
-inline constexpr const char* kArrowUp     = "\xEF\x84\x94"; /* 0xf114 arrow-up */
-inline constexpr const char* kCheck       = "\xEF\x84\xAB"; /* 0xf12b check */
-inline constexpr const char* kClock       = "\xEF\x84\xB9"; /* 0xf139 clock */
-inline constexpr const char* kDroplet     = "\xEF\x85\x9E"; /* 0xf15e droplet */
-inline constexpr const char* kEye         = "\xEF\x85\xA3"; /* 0xf163 eye */
-inline constexpr const char* kEyeOff      = "\xEF\x85\xA4"; /* 0xf164 eye-off */
-inline constexpr const char* kGlobe       = "\xEF\x85\xBC"; /* 0xf17c globe */
-inline constexpr const char* kHome        = "\xEF\x86\x84"; /* 0xf184 home */
-inline constexpr const char* kLock        = "\xEF\x86\x93"; /* 0xf193 lock */
-inline constexpr const char* kMenu        = "\xEF\x86\x9C"; /* 0xf19c menu */
-inline constexpr const char* kMoon        = "\xEF\x86\xA7"; /* 0xf1a7 moon */
-inline constexpr const char* kPlus        = "\xEF\x87\x80"; /* 0xf1c0 plus */
-inline constexpr const char* kPower       = "\xEF\x87\x84"; /* 0xf1c4 power */
-inline constexpr const char* kRefresh     = "\xEF\x87\x88"; /* 0xf1c8 refresh-cw */
-inline constexpr const char* kGear        = "\xEF\x87\x93"; /* 0xf1d3 settings */
-inline constexpr const char* kShield      = "\xEF\x87\x96"; /* 0xf1d6 shield */
-inline constexpr const char* kSliders     = "\xEF\x87\xA0"; /* 0xf1e0 sliders */
-inline constexpr const char* kStop        = "\xEF\x87\xA4"; /* 0xf1e4 square */
-inline constexpr const char* kSun         = "\xEF\x87\xA7"; /* 0xf1e7 sun */
-inline constexpr const char* kThermometer = "\xEF\x87\xAE"; /* 0xf1ee thermometer */
-inline constexpr const char* kUnlock      = "\xEF\x88\x81"; /* 0xf201 unlock */
-inline constexpr const char* kWifi        = "\xEF\x88\x92"; /* 0xf212 wifi */
-inline constexpr const char* kX           = "\xEF\x88\x95"; /* 0xf215 x */
-inline constexpr const char* kBolt        = "\xEF\x88\x9A"; /* 0xf21a zap */
+/* Lucide Icons (lucide-static 0.545.0, see generated font_lucide_22.c / font_lucide_44.c) */
+inline constexpr const char* kArrowDown    = "\xEE\x81\x82"; /* arrow-down e042 */
+inline constexpr const char* kArrowUp      = "\xEE\x81\x8A"; /* arrow-up e04a */
+inline constexpr const char* kBlinds       = "\xEE\x8F\x84"; /* blinds e3c4 */
+inline constexpr const char* kBot          = "\xEE\x86\xBB"; /* bot e1bb */
+inline constexpr const char* kCheck        = "\xEE\x81\xAC"; /* check e06c */
+inline constexpr const char* kClapperboard = "\xEE\x8A\x9B"; /* clapperboard e29b */
+inline constexpr const char* kClock        = "\xEE\x82\x87"; /* clock e087 */
+inline constexpr const char* kDoorOpen     = "\xEE\x8F\x9A"; /* door-open e3da */
+inline constexpr const char* kDroplet      = "\xEE\x82\xB4"; /* droplet e0b4 */
+inline constexpr const char* kEye          = "\xEE\x82\xBA"; /* eye e0ba */
+inline constexpr const char* kEyeOff       = "\xEE\x82\xBB"; /* eye-off e0bb */
+inline constexpr const char* kGlobe        = "\xEE\x83\xA8"; /* globe e0e8 */
+inline constexpr const char* kHome         = "\xEE\x83\xB5"; /* house e0f5 */
+inline constexpr const char* kLayoutGrid   = "\xEE\x83\xBF"; /* layout-grid e0ff */
+inline constexpr const char* kLock         = "\xEE\x84\x8B"; /* lock e10b */
+inline constexpr const char* kMenu         = "\xEE\x84\x95"; /* menu e115 */
+inline constexpr const char* kMonitor      = "\xEE\x84\x9D"; /* monitor e11d */
+inline constexpr const char* kMoon         = "\xEE\x84\x9E"; /* moon e11e */
+inline constexpr const char* kPaintbrush   = "\xEE\x8B\xA7"; /* paintbrush e2e7 */
+inline constexpr const char* kPalette      = "\xEE\x87\x9D"; /* palette e1dd */
+inline constexpr const char* kPause        = "\xEE\x84\xAE"; /* pause e12e */
+inline constexpr const char* kPlay         = "\xEE\x84\xBC"; /* play e13c */
+inline constexpr const char* kPlug         = "\xEE\x8E\x83"; /* plug e383 */
+inline constexpr const char* kPlus         = "\xEE\x84\xBD"; /* plus e13d */
+inline constexpr const char* kPower        = "\xEE\x85\x80"; /* power e140 */
+inline constexpr const char* kRefresh      = "\xEE\x85\x85"; /* refresh-cw e145 */
+inline constexpr const char* kSettings     = "\xEE\x85\x94"; /* settings e154 */
+inline constexpr const char* kShield       = "\xEE\x85\x98"; /* shield e158 */
+inline constexpr const char* kSliders      = "\xEE\x8A\x9A"; /* sliders-horizontal e29a */
+inline constexpr const char* kSquare       = "\xEE\x85\xA7"; /* square e167 */
+inline constexpr const char* kStop         = "\xEE\x85\xA7"; /* square e167 (stop alias) */
+inline constexpr const char* kSun          = "\xEE\x85\xB8"; /* sun e178 */
+inline constexpr const char* kThermometer  = "\xEE\x86\x86"; /* thermometer e186 */
+inline constexpr const char* kTriangleAlert= "\xEE\x86\x93"; /* triangle-alert e193 */
+inline constexpr const char* kUnlock       = "\xEE\x84\x8C"; /* lock-open e10c */
+inline constexpr const char* kWifi         = "\xEE\x86\xAE"; /* wifi e1ae */
+inline constexpr const char* kX            = "\xEE\x86\xB2"; /* x e1b2 */
+inline constexpr const char* kZap          = "\xEE\x86\xB4"; /* zap e1b4 */
+inline constexpr const char* kBolt         = kZap;            /* legacy alias */
+inline constexpr const char* kGear         = kSettings;      /* legacy alias */
 
 } // namespace ui::icons

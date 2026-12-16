@@ -80,7 +80,7 @@ lv_obj_t* make_info_line(lv_obj_t* parent, const char* icon) {
     lv_obj_set_style_pad_column(row, 8, 0);
     lv_obj_t* ico = lv_label_create(row);
     lv_label_set_text(ico, icon);
-    lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+    lv_obj_set_style_text_font(ico, &font_lucide_22, 0);
     lv_obj_set_style_text_color(ico, theme::col_text_muted(), 0);
     lv_obj_t* lbl = lv_label_create(row);
     lv_obj_set_style_text_font(lbl, &font_inter_18, 0);
@@ -339,7 +339,7 @@ void SettingsWifiTab::build_available_section(lv_obj_t* parent) {
     lv_obj_set_style_pad_column(btn_other, 10, 0);
     lv_obj_t* ico_other = lv_label_create(btn_other);
     lv_label_set_text(ico_other, icons::kPlus);
-    lv_obj_set_style_text_font(ico_other, &font_feather_22, 0);
+    lv_obj_set_style_text_font(ico_other, &font_lucide_22, 0);
     lv_obj_set_style_text_color(ico_other, theme::col_primary(), 0);
     lv_obj_t* lbl_other = lv_label_create(btn_other);
     lv_label_set_text(lbl_other, i18n::kWifiOther);
@@ -451,7 +451,7 @@ void SettingsWifiTab::build_wifi_modal() {
     lv_obj_set_flex_grow(title_wrap, 1);
     lv_obj_t* title_ico = lv_label_create(title_wrap);
     lv_label_set_text(title_ico, icons::kWifi);
-    lv_obj_set_style_text_font(title_ico, &font_feather_22, 0);
+    lv_obj_set_style_text_font(title_ico, &font_lucide_22, 0);
     lv_obj_set_style_text_color(title_ico, theme::col_primary(), 0);
     wifi_modal_title_ = lv_label_create(title_wrap);
     lv_label_set_text(wifi_modal_title_, i18n::kWifiNewNetwork);
@@ -481,7 +481,7 @@ void SettingsWifiTab::build_wifi_modal() {
     lv_obj_set_flex_grow(wifi_modal_ta_pass_, 1);
     bind_kb(wifi_modal_ta_pass_);
 
-    lv_obj_t* btn_eye = theme::make_button(pass_row, icons::kEye, 48, 44, theme::col_surface_alt(), &font_feather_22);
+    lv_obj_t* btn_eye = theme::make_button(pass_row, icons::kEye, 48, 44, theme::col_surface_alt(), &font_lucide_22);
     lv_obj_add_event_cb(btn_eye, [](lv_event_t* e) {
         auto* ta = static_cast<lv_obj_t*>(lv_event_get_user_data(e));
         auto* btn = static_cast<lv_obj_t*>(lv_event_get_target(e));
@@ -583,7 +583,7 @@ void SettingsWifiTab::on_scan_result(
         if (net.secured) {
             lv_obj_t* lock_ico = lv_label_create(right);
             lv_label_set_text(lock_ico, icons::kLock);
-            lv_obj_set_style_text_font(lock_ico, &font_feather_22, 0);
+            lv_obj_set_style_text_font(lock_ico, &font_lucide_22, 0);
             lv_obj_set_style_text_color(lock_ico, theme::col_text_muted(), 0);
         }
 

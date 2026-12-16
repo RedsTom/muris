@@ -266,7 +266,7 @@ void SettingsDevicesTab::rebuild_filters() {
         filter_pills_.emplace_back(filter, pill);
     };
 
-    add_pill(SettingsDeviceFilter::All, icons::kMenu, i18n::kFilterAll);
+    add_pill(SettingsDeviceFilter::All, icons::kLayoutGrid, i18n::kFilterAll);
     for (const auto& d : kinds) {
         if (kind_visible(d.filter)) add_pill(d.filter, d.icon, d.label);
     }
@@ -309,7 +309,7 @@ void SettingsDevicesTab::rebuild_list(bool reset_scroll) {
 
         lv_obj_t* ico = lv_label_create(row);
         lv_label_set_text(ico, icon_utf8);
-        lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+        lv_obj_set_style_text_font(ico, &font_lucide_22, 0);
         lv_obj_set_style_text_color(ico, icon_col, 0);
         lv_obj_align(ico, LV_ALIGN_LEFT_MID, 0, 0);
 

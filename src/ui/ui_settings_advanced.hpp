@@ -22,6 +22,8 @@ public:
 
 private:
     void build_backup_card();
+    void build_update_card();
+    void update_ota_ui();
     void open_backup_confirm(bool import);
     void show_backup_result(const char* text, lv_color_t color);
 
@@ -30,6 +32,10 @@ private:
 
     lv_obj_t* root_ = nullptr;
     lv_obj_t* lbl_backup_result_ = nullptr;
+    lv_obj_t* ota_url_ = nullptr;
+    lv_obj_t* lbl_ota_status_ = nullptr;
+    lv_obj_t* btn_ota_install_ = nullptr;
+    lv_timer_t* ota_timer_ = nullptr;
     lv_obj_t* backup_overlay_ = nullptr;
     lv_obj_t* backup_msg_ = nullptr;
     bool backup_confirm_import_ = false;

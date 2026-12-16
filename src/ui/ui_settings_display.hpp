@@ -32,6 +32,7 @@ public:
 private:
     void build_ambiance_card();
     void build_brightness_card();
+    void build_theme_card();
     void update_night_label();
 
     app::AppState& state_;
@@ -47,6 +48,7 @@ private:
     std::array<lv_obj_t*, 3> ambiance_btns_{};
     std::array<lv_obj_t*, 4> timeout_btns_{};
     std::array<lv_obj_t*, 4> night_pct_btns_{};
+    std::array<lv_obj_t*, 2> theme_btns_{};
 };
 
 } // namespace ui

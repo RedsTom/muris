@@ -160,8 +160,8 @@ public:
         lv_obj_set_style_pad_column(actions, 10, 0);
         struct VacAct { const char* icon; const char* label; const char* service; };
         const VacAct acts[] = {
-            {icons::kBolt, i18n::kVacStart, "start"},
-            {icons::kStop, i18n::kVacPause, "pause"},
+            {icons::kPlay, i18n::kVacStart, "start"},
+            {icons::kPause, i18n::kVacPause, "pause"},
             {icons::kHome, i18n::kVacDock,  "return_to_base"},
         };
         struct ActCtx { VacuumModalBody* self; const char* service; };

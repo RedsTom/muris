@@ -73,7 +73,7 @@ lv_obj_t* make_card_header(lv_obj_t* parent, const char* icon, lv_color_t accent
 
     lv_obj_t* ico = lv_label_create(left);
     lv_label_set_text(ico, icon);
-    lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+    lv_obj_set_style_text_font(ico, &font_lucide_22, 0);
     lv_obj_set_style_text_color(ico, accent, 0);
 
     lv_obj_t* lbl = lv_label_create(left);

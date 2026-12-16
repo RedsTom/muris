@@ -118,12 +118,12 @@ struct DeviceKindDesc {
 inline const std::vector<DeviceKindDesc>& device_kind_descs() {
     static const std::vector<DeviceKindDesc> descs = {
         {SettingsDeviceFilter::Lights,       icons::kSun,         i18n::kFilterLights,      theme::col_amber()},
-        {SettingsDeviceFilter::Covers,       icons::kArrowUp,     i18n::kFilterCovers,      theme::col_primary()},
+        {SettingsDeviceFilter::Covers,       icons::kBlinds,     i18n::kFilterCovers,      theme::col_primary()},
         {SettingsDeviceFilter::Locks,        icons::kLock,        i18n::kFilterLocks,       theme::col_amber()},
         {SettingsDeviceFilter::Sensors,      icons::kEye,         i18n::kFilterSensors,     theme::col_primary()},
         {SettingsDeviceFilter::Climates,     icons::kThermometer, i18n::kFilterThermostats, theme::col_amber()},
         {SettingsDeviceFilter::Alarms,       icons::kShield,      i18n::kFilterAlarms,      theme::col_red()},
-        {SettingsDeviceFilter::Vacuums,      icons::kPower,       i18n::kFilterVacuums,     theme::col_green()},
+        {SettingsDeviceFilter::Vacuums,      icons::kBot,       i18n::kFilterVacuums,     theme::col_green()},
         {SettingsDeviceFilter::Temperatures, icons::kThermometer, i18n::kFilterTemperatures, theme::col_primary()},
         {SettingsDeviceFilter::Humidity,     icons::kDroplet,     i18n::kFilterHumidity,    theme::col_primary()},
     };

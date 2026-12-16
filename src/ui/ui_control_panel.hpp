@@ -20,7 +20,8 @@ enum class DeviceTypeFilter {
     Locks,
     Sensors,
     Alarms,
-    Vacuums
+    Vacuums,
+    Scenes
 };
 
 /**
@@ -71,6 +72,7 @@ private:
     std::vector<BinarySensorCardView> sensor_views_;
     std::vector<AlarmCardView> alarm_views_;
     std::vector<VacuumCardView> vacuum_views_;
+    std::vector<ActionCardView> action_views_;
     lv_obj_t* lbl_loading_status_ = nullptr;
     Deferred refresh_deferred_;
     bool pending_rooms_ = false;

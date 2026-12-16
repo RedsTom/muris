@@ -164,6 +164,20 @@ void AlarmCardView::sync(const app::AlarmEntity& entity) const {
     lv_obj_set_style_text_color(status_lbl, col, 0);
 }
 
+void ActionCardView::sync(const app::ActionEntity& entity) const {
+    if (!status_lbl) return;
+    if (!entity.available) {
+        lv_label_set_text(status_lbl, i18n::kSceneUnavailable);
+        lv_obj_set_style_text_color(status_lbl, theme::col_text_muted(), 0);
+    } else if (entity.running) {
+        lv_label_set_text(status_lbl, i18n::kScriptRunning);
+        lv_obj_set_style_text_color(status_lbl, theme::col_amber(), 0);
+    } else {
+        lv_label_set_text(status_lbl, entity.is_script ? i18n::kSecScenes : i18n::kFilterScenes);
+        lv_obj_set_style_text_color(status_lbl, theme::col_primary(), 0);
+    }
+}
+
 void TempSensorCardView::sync(const app::TempSensorEntity& entity) const {
     if (!value_lbl) return;
     char buf[32];
@@ -225,7 +239,7 @@ LightCardView create_light_card(
 
     lv_obj_t* icon_lbl = lv_label_create(hdr);
     lv_label_set_text(icon_lbl, (entity.domain == "light") ? icons::kSun : icons::kBolt);
-    lv_obj_set_style_text_font(icon_lbl, &font_feather_22, 0);
+    lv_obj_set_style_text_font(icon_lbl, &font_lucide_22, 0);
 
     lv_obj_t* title = lv_label_create(hdr);
     lv_label_set_text(title, entity.name.c_str());
@@ -363,7 +377,7 @@ ThermostatCardView create_thermostat_card(
 
     lv_obj_t* icon_lbl = lv_label_create(title_wrap);
     lv_label_set_text(icon_lbl, icons::kThermometer);
-    lv_obj_set_style_text_font(icon_lbl, &font_feather_22, 0);
+    lv_obj_set_style_text_font(icon_lbl, &font_lucide_22, 0);
 
     lv_obj_t* title = lv_label_create(title_wrap);
     lv_label_set_text(title, entity.name.c_str());
@@ -467,8 +481,10 @@ TempSensorCardView create_temp_sensor_card(
     const app::TempSensorEntity& entity,
     const std::string& area_name,
     bool show_sensor_name,
-    DeviceDetailModal* modal
+    DeviceDetailModal* modal,
+    app::AppState* state
 ) {
+    (void)state;
     lv_obj_t* card = make_modal_card(parent, theme::kSensorCardW, theme::kSensorCardH, theme::kCardPad,
         modal ? std::function<void()>([modal, id = entity.entity_id]() { modal->open_history(id); }) : nullptr);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
@@ -483,7 +499,7 @@ TempSensorCardView create_temp_sensor_card(
 
     lv_obj_t* ico = lv_label_create(hdr);
     lv_label_set_text(ico, entity.kind == app::SensorKind::Humidity ? icons::kDroplet : icons::kThermometer);
-    lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+    lv_obj_set_style_text_font(ico, &font_lucide_22, 0);
     lv_obj_set_style_text_color(ico, theme::col_primary(), 0);
 
     // Room name is the primary title; falls back to the sensor name when the room is unknown.
@@ -508,8 +524,86 @@ TempSensorCardView create_temp_sensor_card(
     lv_obj_set_style_text_font(val, &font_inter_32, 0);
     lv_obj_set_style_text_color(val, theme::col_primary(), 0);
 
+    lv_obj_t* chart = lv_chart_create(card);
+    lv_obj_set_width(chart, LV_PCT(100));
+    lv_obj_set_height(chart, 26);
+    lv_chart_set_type(chart, LV_CHART_TYPE_LINE);
+    lv_chart_set_point_count(chart, 32);
+    lv_chart_set_div_line_count(chart, 0, 0);
+    lv_chart_set_range(chart, LV_CHART_AXIS_PRIMARY_Y, 0, 100);
+    lv_obj_set_style_bg_opa(chart, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(chart, 0, 0);
+    lv_obj_set_style_pad_all(chart, 0, 0);
+    lv_obj_set_style_line_width(chart, 2, LV_PART_ITEMS);
+    lv_obj_set_style_size(chart, 0, 0, LV_PART_INDICATOR);
+    lv_chart_add_series(chart, theme::col_primary(), LV_CHART_AXIS_PRIMARY_Y);
+    lv_obj_add_flag(chart, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(chart, LV_OBJ_FLAG_CLICKABLE);
+
     passthrough_card_touches(card);
-    TempSensorCardView view{entity.entity_id, val};
+    TempSensorCardView view{entity.entity_id, val, chart};
+    view.sync(entity);
+    return view;
+}
+
+void sync_sensor_sparkline(TempSensorCardView& view, const app::SensorHistory* history) {
+    if (!view.chart) return;
+    if (!history || history->points.size() < 2) {
+        lv_obj_add_flag(view.chart, LV_OBJ_FLAG_HIDDEN);
+        return;
+    }
+    lv_obj_remove_flag(view.chart, LV_OBJ_FLAG_HIDDEN);
+    const std::size_t n = history->points.size();
+    float mn = history->points.front().value;
+    float mx = history->points.front().value;
+    for (const auto& p : history->points) {
+        mn = std::min(mn, p.value);
+        mx = std::max(mx, p.value);
+    }
+    const float span = (mx - mn) > 0.001f ? (mx - mn) : 1.0f;
+    lv_chart_series_t* ser = lv_chart_get_series_next(view.chart, nullptr);
+    if (!ser) return;
+    constexpr int kSlots = 32;
+    for (int i = 0; i < kSlots; ++i) {
+        const std::size_t idx = static_cast<std::size_t>((i * (n - 1)) / (kSlots - 1));
+        const float norm = (history->points[idx].value - mn) / span;
+        lv_chart_set_value_by_id(view.chart, ser, static_cast<uint32_t>(i), static_cast<int32_t>(norm * 100.0f));
+    }
+    lv_chart_refresh(view.chart);
+}
+
+ActionCardView create_action_card(lv_obj_t* parent, app::AppState& state, const app::ActionEntity& entity) {
+    lv_obj_t* card = lv_obj_create(parent);
+    lv_obj_set_size(card, theme::kSensorCardW, theme::kSensorCardH);
+    theme::style_card(card);
+    lv_obj_set_style_pad_all(card, theme::kCardPad, 0);
+    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t* hdr = theme::make_row(card, 30, LV_FLEX_ALIGN_START);
+    lv_obj_set_style_pad_column(hdr, 8, 0);
+    lv_obj_t* ico = lv_label_create(hdr);
+    lv_label_set_text(ico, entity.is_script ? icons::kRefresh : icons::kPlay);
+    lv_obj_set_style_text_font(ico, &font_lucide_22, 0);
+    lv_obj_set_style_text_color(ico, theme::col_primary(), 0);
+    lv_obj_t* title = lv_label_create(hdr);
+    lv_label_set_text(title, entity.name.c_str());
+    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(title, &font_inter_24, 0);
+    lv_obj_set_style_text_color(title, theme::col_text(), 0);
+    lv_obj_set_flex_grow(title, 1);
+
+    lv_obj_t* status_lbl = lv_label_create(card);
+    lv_obj_set_style_text_font(status_lbl, &font_inter_18, 0);
+
+    const std::string id = entity.entity_id;
+    const bool is_script = entity.is_script;
+    theme::on_click(card, [&state, id, is_script]() {
+        if (is_script) state.run_script(id); else state.run_scene(id);
+    });
+
+    ActionCardView view{entity.entity_id, status_lbl};
     view.sync(entity);
     return view;
 }
@@ -536,8 +630,8 @@ VacuumCardView create_vacuum_card(
     lv_obj_set_style_pad_column(row, 10, 0);
     struct VacBtnDef { const char* icon; const char* label; const char* service; };
     const VacBtnDef defs[] = {
-        {icons::kBolt, i18n::kVacStart, "start"},
-        {icons::kStop, i18n::kVacPause, "pause"},
+        {icons::kPlay, i18n::kVacStart, "start"},
+        {icons::kPause, i18n::kVacPause, "pause"},
         {icons::kHome, i18n::kVacDock,  "return_to_base"},
     };
     for (const auto& d : defs) {
@@ -586,7 +680,7 @@ LockCardView create_lock_card(
     lv_obj_set_style_pad_column(title_wrap, 8, 0);
 
     lv_obj_t* icon_lbl = lv_label_create(title_wrap);
-    lv_obj_set_style_text_font(icon_lbl, &font_feather_22, 0);
+    lv_obj_set_style_text_font(icon_lbl, &font_lucide_22, 0);
 
     lv_obj_t* title = lv_label_create(title_wrap);
     lv_label_set_text(title, entity.name.c_str());
@@ -684,14 +778,14 @@ BinarySensorCardView create_binary_sensor_card(
     lv_obj_set_style_pad_column(hdr, 8, 0);
 
     const auto& dc = entity.device_class;
-    const char* ico = icons::kShield;
+    const char* ico = icons::kTriangleAlert;
     if (dc == "moisture") ico = icons::kDroplet;
     else if (dc == "motion" || dc == "occupancy") ico = icons::kEye;
-    else if (dc == "door" || dc == "window" || dc == "garage_door" || dc == "opening") ico = icons::kLock;
+    else if (dc == "door" || dc == "window" || dc == "garage_door" || dc == "opening") ico = icons::kDoorOpen;
 
     lv_obj_t* icon_lbl = lv_label_create(hdr);
     lv_label_set_text(icon_lbl, ico);
-    lv_obj_set_style_text_font(icon_lbl, &font_feather_22, 0);
+    lv_obj_set_style_text_font(icon_lbl, &font_lucide_22, 0);
 
     lv_obj_t* title = lv_label_create(hdr);
     lv_label_set_text(title, entity.name.c_str());

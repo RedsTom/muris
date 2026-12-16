@@ -130,7 +130,7 @@ lv_obj_t* SettingsGeneralTab::make_stat_tile(
 
     lv_obj_t* ico = lv_label_create(top);
     lv_label_set_text(ico, icon);
-    lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+    lv_obj_set_style_text_font(ico, &font_lucide_22, 0);
     lv_obj_set_style_text_color(ico, accent, 0);
 
     lv_obj_t* lbl = lv_label_create(top);
@@ -159,10 +159,10 @@ void SettingsGeneralTab::build_stats_grid() {
     lv_obj_remove_flag(grid, LV_OBJ_FLAG_SCROLLABLE);
 
     val_areas_       = make_stat_tile(grid, icons::kHome,        theme::col_primary(), i18n::kStatAreas);
-    val_devices_     = make_stat_tile(grid, icons::kSliders,     theme::col_primary(), i18n::kStatDevices);
+    val_devices_     = make_stat_tile(grid, icons::kPlug,          theme::col_primary(), i18n::kStatDevices);
     val_lights_      = make_stat_tile(grid, icons::kSun,         theme::col_amber(),   i18n::kStatLightsOn);
     val_indoor_temp_ = make_stat_tile(grid, icons::kThermometer, theme::col_green(),   i18n::kStatIndoorTemp);
-    val_covers_      = make_stat_tile(grid, icons::kArrowUp,     theme::col_primary(), i18n::kStatCovers);
+    val_covers_      = make_stat_tile(grid, icons::kBlinds,     theme::col_primary(), i18n::kStatCovers);
     val_climates_    = make_stat_tile(grid, icons::kThermometer, theme::col_amber(),   i18n::kStatClimates);
     val_sensors_     = make_stat_tile(grid, icons::kEye,         theme::col_primary(), i18n::kStatSensors);
     val_security_    = make_stat_tile(grid, icons::kShield,      theme::col_green(),   i18n::kStatAlarmsVacuums);
