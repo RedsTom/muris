@@ -141,6 +141,10 @@ void SettingsView::sync(const app::AppState& state) {
     if (status_tab_) status_tab_->sync(state);
 }
 
+void SettingsView::refresh_display() {
+    if (display_tab_) display_tab_->refresh();
+}
+
 void SettingsView::rebuild_devices_list() {
     if (devices_tab_) devices_tab_->rebuild();
 }

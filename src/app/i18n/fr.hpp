@@ -414,5 +414,6 @@ I18N_STR kUpdateChecking        = "Verification des mises a jour...";
 I18N_STR kUpdateDownloadingFmt  = "Telechargement : %d%%";
 I18N_STR kUpdateFailed          = "Echec de la mise a jour";
 I18N_STR kUpdateRestarting      = "Redemarrage...";
+I18N_STR kUpdateSourceFmt       = "Source : %s";
 
 } // namespace i18n

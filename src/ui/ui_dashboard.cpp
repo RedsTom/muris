@@ -490,7 +490,12 @@ void UiDashboard::build_ui() {
     quick_panel_.build(
         scr,
         [this]() { state_.reboot_device(); },
-        [this]() { state_.reconnect_ha(); }
+        [this]() { state_.reconnect_ha(); },
+        [this]() {
+            if (settings_) settings_->refresh_display();
+            last_brightness_ = -1;
+            update_clock();
+        }
     );
     device_modal_  = std::make_unique<DeviceDetailModal>(scr, state_);
     control_panel_ = std::make_unique<ControlPanelView>(scr, state_, device_modal_.get());

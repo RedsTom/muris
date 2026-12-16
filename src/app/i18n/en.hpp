@@ -414,5 +414,6 @@ I18N_STR kUpdateChecking        = "Checking for updates...";
 I18N_STR kUpdateDownloadingFmt  = "Downloading: %d%%";
 I18N_STR kUpdateFailed          = "Update failed";
 I18N_STR kUpdateRestarting      = "Restarting...";
+I18N_STR kUpdateSourceFmt       = "Source: %s";
 
 } // namespace i18n

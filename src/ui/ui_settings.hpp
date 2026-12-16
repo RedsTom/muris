@@ -61,6 +61,9 @@ public:
     /** @brief Synchronize dynamic labels (HA status, stats). */
     void sync(const app::AppState& state);
 
+    /** @brief Refresh the Display tab (brightness, night mode) from AppState. */
+    void refresh_display();
+
     /** @brief Rebuild device visibility rows and indoor sensor selector choices. */
     void rebuild_devices_list();
 
