@@ -20,6 +20,15 @@ std::vector<std::string> split_csv(const std::string& raw) {
     return out;
 }
 
+std::string strip_quotes(std::string val) {
+    val = app::util::trim_ws(val);
+    if (val.size() >= 2 &&
+        ((val.front() == '"' && val.back() == '"') || (val.front() == '\'' && val.back() == '\''))) {
+        val = val.substr(1, val.size() - 2);
+    }
+    return val;
+}
+
 void load_dotenv(HaConfig& cfg, const char* path) {
     std::ifstream f(path);
     if (!f.is_open()) return;
@@ -30,12 +39,13 @@ void load_dotenv(HaConfig& cfg, const char* path) {
         const auto eq = line.find('=');
         if (eq == std::string::npos) continue;
         const std::string key = app::util::trim_ws(line.substr(0, eq));
-        const std::string val = app::util::trim_ws(line.substr(eq + 1));
+        const std::string val = strip_quotes(line.substr(eq + 1));
         if (key == "HA_URL" && cfg.url.empty()) cfg.url = val;
         if (key == "HA_TOKEN" && cfg.token.empty()) cfg.token = val;
         if (key == "HA_WEATHER_ENTITY" && cfg.weather_entity.empty()) cfg.weather_entity = val;
         if (key == "HA_ENERGY_ELEC_ENTITY" && cfg.energy_elec_entities.empty()) cfg.energy_elec_entities = split_csv(val);
         if (key == "HA_ENERGY_WATER_ENTITY" && cfg.energy_water_entities.empty()) cfg.energy_water_entities = split_csv(val);
+        if (key == "HA_TLS_INSECURE" && val == "1") cfg.tls_insecure = true;
     }
 }
 
@@ -48,6 +58,7 @@ HaConfig resolve_ha_config() {
     if (const char* w = std::getenv("HA_WEATHER_ENTITY")) cfg.weather_entity = w;
     if (const char* ee = std::getenv("HA_ENERGY_ELEC_ENTITY")) cfg.energy_elec_entities = split_csv(ee);
     if (const char* ew = std::getenv("HA_ENERGY_WATER_ENTITY")) cfg.energy_water_entities = split_csv(ew);
+    if (const char* ins = std::getenv("HA_TLS_INSECURE")) cfg.tls_insecure = (std::string(ins) == "1");
     load_dotenv(cfg, ".env");
     load_dotenv(cfg, "../.env");
     load_dotenv(cfg, "../../.env");

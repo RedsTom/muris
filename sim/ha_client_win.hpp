@@ -16,7 +16,8 @@ namespace sim {
  *
  * Delegates all JSON protocol logic to ha::HaWsProtocol. Incoming WebSocket
  * events are queued on the IXWebSocket worker thread and dispatched on the UI
- * thread inside poll().
+ * thread inside poll(). Protocol connection state is mutated only inside poll()
+ * so frames and connection events are processed in arrival order.
  */
 class WinHaClient final : public ha::IHaClient {
 public:
@@ -26,16 +27,9 @@ public:
     WinHaClient(const WinHaClient&) = delete;
     WinHaClient& operator=(const WinHaClient&) = delete;
 
-    void set_callbacks(
-        StateCallback on_state,
-        ConnCallback on_conn,
-        RegistryCallback on_registry = nullptr,
-        ForecastCallback on_forecast = nullptr,
-        EnergyPrefsCallback on_energy_prefs = nullptr,
-        EnergyDayStatsCallback on_energy_stats = nullptr,
-        CalendarEventsCallback on_calendar_events = nullptr,
-        HistoryCallback on_history = nullptr
-    ) override;
+    void set_callbacks(Callbacks callbacks) override;
+    void set_tls_insecure(bool insecure) { tls_insecure_ = insecure; }
+
     bool connect(const std::string& ws_url, const std::string& token) override;
     bool reconnect() override;
     void disconnect() override;
@@ -45,7 +39,6 @@ public:
     bool fetch_weather_forecast(const std::string& entity_id) override;
     bool fetch_energy_prefs() override;
     bool fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids) override;
-    bool fetch_calendar_events(const std::vector<std::string>& calendar_ids) override;
     bool fetch_entity_history(const std::string& entity_id) override;
     bool subscribe_state_changed() override;
     bool call_service(
@@ -73,8 +66,9 @@ private:
     ha::HaWsProtocol proto_;
     std::string url_;
     std::string token_;
+    bool tls_insecure_ = false;
 
-    ConnCallback on_conn_;
+    ha::IHaClient::ConnCallback on_conn_;
     std::mutex queue_mtx_;
     std::queue<QueuedEvent> queue_;
 };

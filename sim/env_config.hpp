@@ -15,6 +15,7 @@ struct HaConfig {
     std::string weather_entity;
     std::vector<std::string> energy_elec_entities;
     std::vector<std::string> energy_water_entities;
+    bool tls_insecure = false; ///< Accept self-signed certificates (HA_TLS_INSECURE=1).
 };
 
 /**

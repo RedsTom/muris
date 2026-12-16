@@ -70,31 +70,8 @@ int main(int argc, char* argv[]) {
     sim::WinHaClient ha;
     sim::WinWifiManager wifi_mgr;
     sim::WinBacklight backlight;
+    // AppState registers itself as the Home Assistant client callback target.
     app::AppState app_state(ha);
-    ha.set_callbacks(
-        [&app_state](const ha::HaEntityUpdate& u) { app_state.on_ha_entity(u); },
-        [&app_state](ha::HaConnState s, const std::string& d) { app_state.on_ha_conn(s, d); },
-        [&app_state](const std::vector<ha::HaAreaInfo>& areas,
-                     const std::unordered_map<std::string, std::string>& e2a,
-                     const std::unordered_set<std::string>& hidden) {
-            app_state.on_ha_registry(areas, e2a, hidden);
-        },
-        [&app_state](const std::string& eid, bool is_hourly, const std::vector<ha::HaForecastEntry>& entries) {
-            app_state.on_weather_forecast(eid, is_hourly, entries);
-        },
-        [&app_state](const std::vector<ha::HaEnergyMeterDef>& meters) {
-            app_state.on_energy_prefs(meters);
-        },
-        [&app_state](int day_offset, const std::vector<ha::HaEnergyDayStat>& stats) {
-            app_state.on_energy_stats(day_offset, stats);
-        },
-        [&app_state](const std::vector<ha::HaCalendarEvent>& events) {
-            app_state.on_calendar_events(events);
-        },
-        [&app_state](const std::string& entity_id, const std::vector<ha::HaHistoryPoint>& points) {
-            app_state.on_entity_history(entity_id, points);
-        }
-    );
 
     sim::HaConfig cfg = sim::resolve_ha_config();
     const bool env_has_ha = sim::has_valid_credentials(cfg);
@@ -117,6 +94,7 @@ int main(int argc, char* argv[]) {
     ui::UiDashboard dashboard(app_state, wifi_mgr, backlight);
 
     if (sim::has_valid_credentials(cfg)) {
+        ha.set_tls_insecure(cfg.tls_insecure);
         ha.connect(cfg.url, cfg.token);
     }
 

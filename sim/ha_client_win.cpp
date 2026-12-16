@@ -26,27 +26,9 @@ WinHaClient::~WinHaClient() {
     ix::uninitNetSystem();
 }
 
-void WinHaClient::set_callbacks(
-    StateCallback on_state,
-    ConnCallback on_conn,
-    RegistryCallback on_registry,
-    ForecastCallback on_forecast,
-    EnergyPrefsCallback on_energy_prefs,
-    EnergyDayStatsCallback on_energy_stats,
-    CalendarEventsCallback on_calendar_events,
-    HistoryCallback on_history
-) {
-    on_conn_ = on_conn;
-    proto_.set_callbacks(
-        std::move(on_state),
-        std::move(on_conn),
-        std::move(on_registry),
-        std::move(on_forecast),
-        std::move(on_energy_prefs),
-        std::move(on_energy_stats),
-        std::move(on_calendar_events),
-        std::move(on_history)
-    );
+void WinHaClient::set_callbacks(Callbacks callbacks) {
+    on_conn_ = callbacks.on_conn;
+    proto_.set_callbacks(std::move(callbacks));
 }
 
 bool WinHaClient::connect(const std::string& ws_url, const std::string& token) {
@@ -61,8 +43,7 @@ bool WinHaClient::connect(const std::string& ws_url, const std::string& token) {
     ws_.setUrl(url_);
     if (url_.rfind("wss://", 0) == 0) {
         ix::SocketTLSOptions tls_opts;
-        const char* insecure = std::getenv("HA_TLS_INSECURE");
-        tls_opts.caFile = (insecure && std::string(insecure) == "1") ? "NONE" : "SYSTEM";
+        tls_opts.caFile = tls_insecure_ ? "NONE" : "SYSTEM";
         ws_.setTLSOptions(tls_opts);
     }
     ws_.setHandshakeTimeout(kHandshakeTimeoutSec);
@@ -97,7 +78,8 @@ bool WinHaClient::connect(const std::string& ws_url, const std::string& token) {
 void WinHaClient::disconnect() {
     ws_.stop();
     clear_queue();
-    proto_.set_conn_state(ha::HaConnState::Disconnected);
+    // Report the disconnection to the UI thread through poll() so callbacks stay ordered.
+    enqueue_conn(ha::HaConnState::Disconnected, i18n::kConnDisconnected);
 }
 
 bool WinHaClient::reconnect() {
@@ -115,6 +97,7 @@ void WinHaClient::poll() {
     while (!local.empty()) {
         const QueuedEvent& ev = local.front();
         if (ev.kind == QueuedEvent::Kind::Conn) {
+            proto_.set_conn_state(ev.conn_state);
             if (on_conn_) on_conn_(ev.conn_state, ev.detail);
         } else {
             proto_.handle_message(ev.payload);
@@ -133,9 +116,6 @@ bool WinHaClient::fetch_energy_prefs() { return proto_.send_fetch_energy_prefs()
 bool WinHaClient::fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids) {
     return proto_.send_fetch_energy_day_stats(day_offset, stat_ids);
 }
-bool WinHaClient::fetch_calendar_events(const std::vector<std::string>& calendar_ids) {
-    return proto_.send_fetch_calendar_events(calendar_ids);
-}
 bool WinHaClient::fetch_entity_history(const std::string& entity_id) {
     return proto_.send_fetch_entity_history(entity_id);
 }
@@ -150,7 +130,6 @@ bool WinHaClient::call_service(
 }
 
 void WinHaClient::enqueue_conn(ha::HaConnState st, const std::string& detail) {
-    proto_.set_conn_state(st);
     std::lock_guard<std::mutex> lk(queue_mtx_);
     queue_.push(QueuedEvent{QueuedEvent::Kind::Conn, st, detail, {}});
 }
