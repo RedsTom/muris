@@ -1017,7 +1017,7 @@ void UiDashboard::open_overflow_dialog() {
         }
     });
 
-    theme::backdrop_fade_in(overflow_overlay_, LV_OPA_60);
+    theme::backdrop_fade_in(overflow_overlay_);
 }
 
 void UiDashboard::close_overflow_dialog() {

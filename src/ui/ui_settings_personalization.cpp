@@ -253,7 +253,7 @@ void SettingsPersonalizationTab::open_entity_picker(const std::string& type) {
     modal_ = lv_obj_create(parent);
     lv_obj_set_size(modal_, LV_PCT(100), LV_PCT(100));
     lv_obj_set_style_bg_color(modal_, theme::col_backdrop(), 0);
-    lv_obj_set_style_bg_opa(modal_, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_bg_opa(modal_, LV_OPA_60, 0);
     lv_obj_set_style_border_width(modal_, 0, 0);
     lv_obj_set_style_radius(modal_, 0, 0);
     lv_obj_set_flex_flow(modal_, LV_FLEX_FLOW_ROW);
@@ -405,7 +405,7 @@ void SettingsPersonalizationTab::open_entity_picker(const std::string& type) {
         });
     }, LV_EVENT_CLICKED, this);
 
-    theme::backdrop_fade_in(modal_, LV_OPA_60);
+    theme::backdrop_fade_in(modal_);
 }
 
 void SettingsPersonalizationTab::close_modal() {
