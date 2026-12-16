@@ -82,6 +82,13 @@ void set_label_text_if_changed(lv_obj_t* lbl, const char* text) {
     if (!cur || std::strcmp(cur, text) != 0) lv_label_set_text(lbl, text);
 }
 
+void set_image_src_if_changed(lv_obj_t* img, const lv_image_dsc_t* src) {
+    if (!img) return;
+    if (lv_image_get_src(img) != reinterpret_cast<const void*>(src)) {
+        lv_image_set_src(img, src);
+    }
+}
+
 lv_obj_t* make_scaled_weather_icon(lv_obj_t* parent, app::WeatherCondition cond, int target_px) {
     lv_obj_t* img = lv_image_create(parent);
     lv_image_set_src(img, theme::weather_image_for(cond));
@@ -190,6 +197,9 @@ void WeatherView::sync_values(const app::WeatherEntity& w) {
     const std::size_t hcount = std::min(hours_.size(), w.hourly_forecast.size());
     for (std::size_t i = 0; i < hcount; ++i) {
         const auto& item = w.hourly_forecast[i];
+        set_label_text_if_changed(hours_[i].hour_lbl,
+                                  app::WeatherManager::format_hour_label(item.datetime).c_str());
+        set_image_src_if_changed(hours_[i].icon, theme::weather_image_for(item.condition));
         if (hours_[i].temp_lbl && item.has_temp) {
             std::snprintf(buf, sizeof(buf), "%.0f°C", item.temp);
             set_label_text_if_changed(hours_[i].temp_lbl, buf);
@@ -210,6 +220,9 @@ void WeatherView::sync_values(const app::WeatherEntity& w) {
     const std::size_t dcount = std::min(days_.size(), w.daily_forecast.size());
     for (std::size_t i = 0; i < dcount; ++i) {
         const auto& item = w.daily_forecast[i];
+        set_label_text_if_changed(days_[i].day_lbl,
+                                  app::WeatherManager::format_day_label(item.datetime).c_str());
+        set_image_src_if_changed(days_[i].icon, theme::weather_image_for(item.condition));
         if (days_[i].cond_lbl) set_label_text_if_changed(days_[i].cond_lbl, weather_condition_label(item.condition));
         if (days_[i].extra_lbl) {
             char ex[64];
@@ -365,9 +378,11 @@ void WeatherView::rebuild_contents(const app::AppState& state) {
             lv_obj_set_style_text_font(hr, &font_inter_18, 0);
             lv_obj_set_style_text_color(hr, theme::col_text_muted(), 0);
 
-            make_scaled_weather_icon(card, item.condition, 40);
+            lv_obj_t* hour_icon = make_scaled_weather_icon(card, item.condition, 40);
 
             HourRef ref;
+            ref.hour_lbl = hr;
+            ref.icon = hour_icon;
             if (item.has_temp) {
                 lv_obj_t* t = lv_label_create(card);
                 lv_obj_set_style_text_font(t, &font_inter_24, 0);
@@ -423,7 +438,7 @@ void WeatherView::rebuild_contents(const app::AppState& state) {
             lv_obj_t* mid = theme::make_row(row, 36, LV_FLEX_ALIGN_START);
             lv_obj_set_width(mid, 200);
             lv_obj_set_style_pad_column(mid, 10, 0);
-            make_scaled_weather_icon(mid, item.condition, 36);
+            lv_obj_t* day_icon = make_scaled_weather_icon(mid, item.condition, 36);
             lv_obj_t* c_lbl = lv_label_create(mid);
             lv_obj_set_style_text_font(c_lbl, &font_inter_18, 0);
             lv_obj_set_style_text_color(c_lbl, theme::col_text_muted(), 0);
@@ -439,7 +454,7 @@ void WeatherView::rebuild_contents(const app::AppState& state) {
             lv_obj_set_style_text_font(r_lbl, &font_inter_24, 0);
             lv_obj_set_style_text_color(r_lbl, theme::col_text(), 0);
 
-            days_.push_back(DayRef{c_lbl, extra_lbl, r_lbl});
+            days_.push_back(DayRef{day_lbl, day_icon, c_lbl, extra_lbl, r_lbl});
         }
     }
 }

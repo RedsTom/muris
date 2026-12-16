@@ -13,6 +13,70 @@ namespace {
 constexpr uint32_t kForecastRefreshMs = 5U * 60U * 1000U;
 constexpr uint32_t kForecastRetryMs = 30U * 1000U;
 constexpr const char* kWeatherPrefix = "weather.";
+
+std::time_t utc_to_epoch(const std::tm& utc) {
+#ifdef _WIN32
+    return _mkgmtime(const_cast<std::tm*>(&utc));
+#else
+    return timegm(const_cast<std::tm*>(&utc));
+#endif
+}
+
+/**
+ * @brief Parse an ISO-8601 timestamp into local wall-clock time.
+ *
+ * Handles 'Z', explicit numeric offsets (+HH:MM / -HH:MM), and naive
+ * timestamps (assumed local time). Home Assistant often sends UTC datetimes;
+ * converting them keeps displayed hours and days aligned with the panel clock.
+ */
+bool parse_iso_local_tm(const std::string& iso, std::tm& out) {
+    int y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0;
+    if (std::sscanf(iso.c_str(), "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &s) < 4) {
+        return false;
+    }
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || h < 0 || h > 23) return false;
+
+    int offset_min = 0;
+    bool has_zone = false;
+    if (!iso.empty() && iso.back() == 'Z') {
+        has_zone = true;
+    } else {
+        const std::size_t t_pos = iso.find('T');
+        const std::size_t tz_pos = (t_pos == std::string::npos) ? std::string::npos
+                                                                 : iso.find_first_of("+-", t_pos);
+        if (tz_pos != std::string::npos && tz_pos + 1 < iso.size()) {
+            int oh = 0, om = 0;
+            const char sign = iso[tz_pos];
+            const int parsed = std::sscanf(iso.c_str() + tz_pos + 1, "%d:%d", &oh, &om);
+            if (parsed >= 1 && oh >= 0 && oh <= 14 && om >= 0 && om < 60) {
+                offset_min = (oh * 60 + om) * (sign == '-' ? -1 : 1);
+                has_zone = true;
+            }
+        }
+    }
+
+    std::tm tm_val{};
+    tm_val.tm_year = y - 1900;
+    tm_val.tm_mon = mo - 1;
+    tm_val.tm_mday = d;
+    tm_val.tm_hour = h;
+    tm_val.tm_min = mi;
+    tm_val.tm_sec = s;
+
+    if (has_zone) {
+        const std::time_t t = utc_to_epoch(tm_val);
+        if (t != static_cast<std::time_t>(-1)) {
+            const std::time_t local = t - static_cast<std::time_t>(offset_min) * 60;
+            out = util::to_local_tm(local);
+            return true;
+        }
+    }
+    tm_val.tm_isdst = -1;
+    std::mktime(&tm_val);
+    out = tm_val;
+    return true;
+}
+
 } // namespace
 
 const char* weather_condition_label(WeatherCondition cond) {
@@ -33,6 +97,7 @@ void WeatherManager::set_entity_id(const std::string& entity_id) {
     forecast_requested_ = false;
     forecast_received_ = false;
     last_forecast_ms_ = 0;
+    last_local_hour_ = -1;
     weather_ = WeatherEntity{};
 }
 
@@ -41,12 +106,17 @@ void WeatherManager::invalidate_forecast() {
     forecast_requested_ = false;
     forecast_received_ = false;
     last_forecast_ms_ = 0;
+    last_local_hour_ = -1;
 }
 
 void WeatherManager::tick(uint32_t now_ms, ha::IHaClient& client, ha::HaConnState conn_state) {
     if (configured_entity_.empty() || conn_state != ha::HaConnState::Connected) return;
     if (configured_entity_.compare(0, 8, kWeatherPrefix) != 0) return;
     if (!weather_.available) return;
+
+    const int local_hour = util::to_local_tm(std::time(nullptr)).tm_hour;
+    const bool hour_changed = (last_local_hour_ >= 0 && local_hour != last_local_hour_);
+    last_local_hour_ = local_hour;
 
     if (!forecast_requested_ || forecast_requested_for_ != configured_entity_) {
         forecast_requested_ = true;
@@ -56,8 +126,10 @@ void WeatherManager::tick(uint32_t now_ms, ha::IHaClient& client, ha::HaConnStat
         return;
     }
 
+    // Refresh at each new local hour so the hourly strip advances with the clock,
+    // with a 5-minute safety refresh in between.
     const uint32_t interval = forecast_received_ ? kForecastRefreshMs : kForecastRetryMs;
-    if (now_ms - last_forecast_ms_ < interval) return;
+    if (!hour_changed && now_ms - last_forecast_ms_ < interval) return;
     last_forecast_ms_ = now_ms;
     client.fetch_weather_forecast(configured_entity_);
 }
@@ -198,26 +270,28 @@ const char* WeatherManager::wind_dir_label(float bearing_deg) {
 }
 
 std::string WeatherManager::format_hour_label(const std::string& iso) {
-    const auto t_pos = iso.find('T');
-    if (t_pos != std::string::npos && iso.size() >= t_pos + 3) {
-        return iso.substr(t_pos + 1, 2) + i18n::kHourSuffix;
+    std::tm tm_val{};
+    if (!parse_iso_local_tm(iso, tm_val)) {
+        const auto t_pos = iso.find('T');
+        if (t_pos != std::string::npos && iso.size() >= t_pos + 3) {
+            return iso.substr(t_pos + 1, 2) + i18n::kHourSuffix;
+        }
+        return iso.substr(0, 5);
     }
-    return iso.substr(0, 5);
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%02d%s", tm_val.tm_hour, i18n::kHourSuffix);
+    return buf;
 }
 
 std::string WeatherManager::format_day_label(const std::string& iso) {
-    int y = 0, m = 0, d = 0;
-    if (std::sscanf(iso.c_str(), "%d-%d-%d", &y, &m, &d) != 3) return iso.substr(0, 10);
     std::tm tm_val{};
-    tm_val.tm_year = y - 1900;
-    tm_val.tm_mon = m - 1;
-    tm_val.tm_mday = d;
-    tm_val.tm_hour = 12;
-    std::mktime(&tm_val);
+    if (!parse_iso_local_tm(iso, tm_val)) return iso.substr(0, 10);
     char buf[32];
-    const char* wd = (tm_val.tm_wday >= 0 && tm_val.tm_wday < 7) ? i18n::kDaysShort[tm_val.tm_wday] : "";
-    const char* mo = (m >= 1 && m <= 12) ? i18n::kMonthsShort[m - 1] : "";
-    std::snprintf(buf, sizeof(buf), "%s %d %s", wd, d, mo);
+    const int wd = tm_val.tm_wday;
+    const int mo = tm_val.tm_mon;
+    const char* wd_s = (wd >= 0 && wd < 7) ? i18n::kDaysShort[wd] : "";
+    const char* mo_s = (mo >= 0 && mo < 12) ? i18n::kMonthsShort[mo] : "";
+    std::snprintf(buf, sizeof(buf), "%s %d %s", wd_s, tm_val.tm_mday, mo_s);
     return buf;
 }
 

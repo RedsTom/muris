@@ -73,6 +73,7 @@ private:
     bool forecast_requested_ = false;
     bool forecast_received_ = false;
     uint32_t last_forecast_ms_ = 0;
+    int last_local_hour_ = -1;
     WeatherEntity weather_;
 };
 

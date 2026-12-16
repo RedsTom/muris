@@ -25,10 +25,14 @@ public:
 
 private:
     struct HourRef {
+        lv_obj_t* hour_lbl = nullptr;
+        lv_obj_t* icon = nullptr;
         lv_obj_t* temp_lbl = nullptr;
         lv_obj_t* precip_lbl = nullptr;
     };
     struct DayRef {
+        lv_obj_t* day_lbl = nullptr;
+        lv_obj_t* icon = nullptr;
         lv_obj_t* cond_lbl = nullptr;
         lv_obj_t* extra_lbl = nullptr;
         lv_obj_t* range_lbl = nullptr;
