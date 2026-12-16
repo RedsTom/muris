@@ -429,6 +429,7 @@ void UiDashboard::navigate(PageId page) {
 }
 
 void UiDashboard::on_tick() {
+    state_.tick(static_cast<uint32_t>(lv_tick_get()));
     update_clock();
     if (state_.ha_load_progress().active) {
         // Loading: only refresh lightweight progress labels, keep dirty flags for later.

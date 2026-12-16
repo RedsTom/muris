@@ -232,6 +232,14 @@ public:
     /** @brief Persist the fresh device snapshot once after initial sync finishes. */
     void save_cache_if_ready();
 
+    /**
+     * @brief Periodic maintenance driven by the UI timer (monotonic milliseconds).
+     *
+     * Refreshes weather forecasts every 5 minutes and requests a full state
+     * snapshot every 5 minutes as a safety net for missed real-time events.
+     */
+    void tick(uint32_t now_ms);
+
 private:
     bool dispatch_service(
         const std::string& domain,
@@ -284,6 +292,9 @@ private:
 
     bool initial_states_requested_ = false;
     bool initial_states_received_ = false;
+    bool initial_load_done_ = false;
+    uint32_t now_ms_ = 0;
+    uint32_t last_state_resync_ms_ = 0;
     bool structure_dirty_ = true;
     bool devices_list_dirty_ = true;
     bool weather_dirty_ = true;

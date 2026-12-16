@@ -8,6 +8,7 @@
 #include "../platform/ha_client.h"
 #include "domain_types.hpp"
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -35,7 +36,8 @@ public:
         const cJSON* attrs,
         const std::string& domain,
         ha::IHaClient& client,
-        ha::HaConnState conn_state
+        ha::HaConnState conn_state,
+        uint32_t now_ms = 0
     );
 
     /** @brief Ingest daily or hourly forecasts from weather.get_forecasts. */
@@ -44,6 +46,12 @@ public:
         bool is_hourly,
         const std::vector<ha::HaForecastEntry>& entries
     );
+
+    /** @brief Periodically re-request forecasts while connected (every 5 min, or 30 s until first reply). */
+    void tick(uint32_t now_ms, ha::IHaClient& client, ha::HaConnState conn_state);
+
+    /** @brief Forget one-shot forecast tracking so the next connection re-requests forecasts. */
+    void invalidate_forecast();
 
     /** @brief Override weather condition for previewing Lock Screen ambiances. */
     void set_preview_weather(WeatherCondition cond);
@@ -62,6 +70,9 @@ public:
 private:
     std::string configured_entity_;
     std::string forecast_requested_for_;
+    bool forecast_requested_ = false;
+    bool forecast_received_ = false;
+    uint32_t last_forecast_ms_ = 0;
     WeatherEntity weather_;
 };
 

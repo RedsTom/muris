@@ -12,6 +12,8 @@
 namespace app {
 namespace {
 
+constexpr uint32_t kStateResyncMs = 5U * 60U * 1000U;
+
 template <typename T, typename Fn>
 T* find_by_id(std::vector<T>& vec, const std::string& id, Fn&& on_found) {
     for (auto& item : vec) {
@@ -253,11 +255,17 @@ void AppState::on_ha_conn(ha::HaConnState new_state, const std::string& detail) 
     if (new_state == ha::HaConnState::Connecting || new_state == ha::HaConnState::Authenticating) {
         initial_states_requested_ = false;
         initial_states_received_ = false;
+        initial_load_done_ = false;
+        last_state_resync_ms_ = 0;
+        weather_mgr_.invalidate_forecast();
         structure_dirty_ = true;
         devices_list_dirty_ = true;
     } else if (new_state == ha::HaConnState::Disconnected || new_state == ha::HaConnState::Error) {
         energy_mgr_.on_disconnected();
         energy_dirty_ = true;
+        initial_load_done_ = false;
+        last_state_resync_ms_ = 0;
+        weather_mgr_.invalidate_forecast();
     }
     values_dirty_ = true;
 
@@ -266,6 +274,9 @@ void AppState::on_ha_conn(ha::HaConnState new_state, const std::string& detail) 
         // state_changed subscription are triggered in on_ha_registry() once registries finish.
         initial_states_requested_ = false;
         initial_states_received_ = false;
+        initial_load_done_ = false;
+        last_state_resync_ms_ = 0;
+        weather_mgr_.invalidate_forecast();
         cache_saved_this_session_ = false;
         cache_save_attempts_ = 0;
         client_.fetch_registries();
@@ -278,7 +289,26 @@ bool AppState::is_loading_devices() const {
     }
     if (conn_state_ != ha::HaConnState::Connected) return false;
     const auto prog = client_.load_progress();
-    return !prog.states_received || prog.active;
+    if (!prog.states_received) return true;
+    return !initial_load_done_ && prog.active;
+}
+
+void AppState::tick(uint32_t now_ms) {
+    now_ms_ = now_ms;
+    if (conn_state_ != ha::HaConnState::Connected) return;
+
+    const auto prog = client_.load_progress();
+    if (!initial_load_done_ && prog.states_received && !prog.active) {
+        initial_load_done_ = true;
+        last_state_resync_ms_ = now_ms;
+    }
+    if (!initial_load_done_) return;
+
+    weather_mgr_.tick(now_ms, client_, conn_state_);
+
+    if (now_ms - last_state_resync_ms_ < kStateResyncMs) return;
+    last_state_resync_ms_ = now_ms;
+    client_.get_states();
 }
 
 AppState::LoadingStatus AppState::loading_status() const {
@@ -340,6 +370,10 @@ void AppState::on_ha_entity(const ha::HaEntityUpdate& update) {
         initial_states_received_ = true;
         structure_dirty_ = true;
         devices_list_dirty_ = true;
+    }
+    if (!initial_load_done_ && states_received() && !client_.load_progress().active) {
+        initial_load_done_ = true;
+        last_state_resync_ms_ = now_ms_;
     }
     if (client_.load_progress().active) {
         values_dirty_ = true;
@@ -410,7 +444,7 @@ void AppState::on_ha_entity(const ha::HaEntityUpdate& update) {
         if (val_chg) values_dirty_ = true;
     }
 
-    if (weather_mgr_.on_entity_update(update, attrs.get(), domain, client_, conn_state_)) {
+    if (weather_mgr_.on_entity_update(update, attrs.get(), domain, client_, conn_state_, now_ms_)) {
         weather_dirty_ = true;
         values_dirty_ = true;
     }

@@ -9,6 +9,11 @@
 #include <ctime>
 
 namespace app {
+namespace {
+constexpr uint32_t kForecastRefreshMs = 5U * 60U * 1000U;
+constexpr uint32_t kForecastRetryMs = 30U * 1000U;
+constexpr const char* kWeatherPrefix = "weather.";
+} // namespace
 
 const char* weather_condition_label(WeatherCondition cond) {
     switch (cond) {
@@ -25,7 +30,36 @@ void WeatherManager::set_entity_id(const std::string& entity_id) {
     if (entity_id == configured_entity_) return;
     configured_entity_ = entity_id;
     forecast_requested_for_.clear();
+    forecast_requested_ = false;
+    forecast_received_ = false;
+    last_forecast_ms_ = 0;
     weather_ = WeatherEntity{};
+}
+
+void WeatherManager::invalidate_forecast() {
+    forecast_requested_for_.clear();
+    forecast_requested_ = false;
+    forecast_received_ = false;
+    last_forecast_ms_ = 0;
+}
+
+void WeatherManager::tick(uint32_t now_ms, ha::IHaClient& client, ha::HaConnState conn_state) {
+    if (configured_entity_.empty() || conn_state != ha::HaConnState::Connected) return;
+    if (configured_entity_.compare(0, 8, kWeatherPrefix) != 0) return;
+    if (!weather_.available) return;
+
+    if (!forecast_requested_ || forecast_requested_for_ != configured_entity_) {
+        forecast_requested_ = true;
+        forecast_requested_for_ = configured_entity_;
+        last_forecast_ms_ = now_ms;
+        client.fetch_weather_forecast(configured_entity_);
+        return;
+    }
+
+    const uint32_t interval = forecast_received_ ? kForecastRefreshMs : kForecastRetryMs;
+    if (now_ms - last_forecast_ms_ < interval) return;
+    last_forecast_ms_ = now_ms;
+    client.fetch_weather_forecast(configured_entity_);
 }
 
 bool WeatherManager::on_entity_update(
@@ -33,7 +67,8 @@ bool WeatherManager::on_entity_update(
     const cJSON* attrs,
     const std::string& domain,
     ha::IHaClient& client,
-    ha::HaConnState conn_state
+    ha::HaConnState conn_state,
+    uint32_t now_ms
 ) {
     if (configured_entity_.empty() || update.entity_id != configured_entity_) return false;
 
@@ -84,9 +119,11 @@ bool WeatherManager::on_entity_update(
             }
             if (weather_.daily_forecast[0].has_temp_low) weather_.temp_low  = weather_.daily_forecast[0].temp_low;
             if (weather_.daily_forecast[0].has_temp)     weather_.temp_high = weather_.daily_forecast[0].temp;
-        } else if ((first_seen || forecast_requested_for_ != update.entity_id) &&
+        } else if ((first_seen || !forecast_requested_ || forecast_requested_for_ != update.entity_id) &&
                    conn_state == ha::HaConnState::Connected) {
             forecast_requested_for_ = update.entity_id;
+            forecast_requested_ = true;
+            last_forecast_ms_ = now_ms;
             client.fetch_weather_forecast(update.entity_id);
         }
         return true;
@@ -113,6 +150,7 @@ bool WeatherManager::on_forecast(
     const std::vector<ha::HaForecastEntry>& entries
 ) {
     if (configured_entity_.empty() || entity_id != configured_entity_) return false;
+    forecast_received_ = true;
 
     std::vector<WeatherForecastItem> converted;
     converted.reserve(entries.size());
