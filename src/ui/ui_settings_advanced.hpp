@@ -20,6 +20,9 @@ public:
 
     [[nodiscard]] lv_obj_t* root() const { return root_; }
 
+    /** @brief Re-sync OTA manifest URL and status from AppState. */
+    void refresh();
+
 private:
     void build_backup_card();
     void build_update_card();

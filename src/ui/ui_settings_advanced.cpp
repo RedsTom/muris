@@ -35,6 +35,14 @@ SettingsAdvancedTab::~SettingsAdvancedTab() {
     }
 }
 
+void SettingsAdvancedTab::refresh() {
+    if (ota_url_) {
+        const std::string& url = state_.ota_manifest_url();
+        if (url != lv_textarea_get_text(ota_url_)) lv_textarea_set_text(ota_url_, url.c_str());
+    }
+    update_ota_ui();
+}
+
 void SettingsAdvancedTab::build_backup_card() {
     lv_obj_t* card = settings::make_card(root_, 12);
 

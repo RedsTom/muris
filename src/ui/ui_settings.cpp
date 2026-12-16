@@ -148,6 +148,8 @@ void SettingsView::rebuild_devices_list() {
 void SettingsView::refresh_all() {
     if (status_tab_) status_tab_->sync(state_);
     if (display_tab_) display_tab_->refresh();
+    if (personalization_tab_) personalization_tab_->refresh();
+    if (advanced_tab_) advanced_tab_->refresh();
     if (security_tab_) security_tab_->refresh();
     if (wifi_tab_) wifi_tab_->refresh();
     if (devices_tab_) devices_tab_->rebuild();
