@@ -24,7 +24,11 @@ public:
     void sync(lv_obj_t* /*icon_lbl*/) override {
         const auto& h = state_.sensor_history();
         if (h.entity_id != entity_id_) return;
-        if (rendered_loading_ != h.loading || rendered_count_ != h.points.size()) {
+        const int64_t first_ts = h.points.empty() ? 0 : h.points.front().timestamp;
+        const int64_t last_ts = h.points.empty() ? 0 : h.points.back().timestamp;
+        if (rendered_loading_ != h.loading || rendered_count_ != h.points.size() ||
+            rendered_first_ts_ != first_ts || rendered_last_ts_ != last_ts ||
+            rendered_min_ != h.min_val || rendered_max_ != h.max_val || rendered_avg_ != h.avg_val) {
             render();
         }
     }
@@ -41,6 +45,11 @@ private:
         const auto& h = state_.sensor_history();
         rendered_loading_ = h.loading;
         rendered_count_ = h.points.size();
+        rendered_first_ts_ = h.points.empty() ? 0 : h.points.front().timestamp;
+        rendered_last_ts_ = h.points.empty() ? 0 : h.points.back().timestamp;
+        rendered_min_ = h.min_val;
+        rendered_max_ = h.max_val;
+        rendered_avg_ = h.avg_val;
 
         if (h.loading) {
             lv_obj_t* lbl = lv_label_create(body_);
@@ -58,15 +67,10 @@ private:
             return;
         }
 
-        float min_v = h.points.front().value;
-        float max_v = h.points.front().value;
-        double sum_v = 0.0;
-        for (const auto& pt : h.points) {
-            min_v = std::min(min_v, pt.value);
-            max_v = std::max(max_v, pt.value);
-            sum_v += static_cast<double>(pt.value);
-        }
-        const double avg_v = sum_v / static_cast<double>(h.points.size());
+        // Min / Avg / Max come from AppState's SensorHistory (single source of truth).
+        const float min_v = h.min_val;
+        const float max_v = h.max_val;
+        const double avg_v = static_cast<double>(h.avg_val);
 
         // Min / Avg / Max metric row.
         lv_obj_t* stats_row = theme::make_row(body_, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START);
@@ -164,6 +168,11 @@ private:
     std::string entity_id_;
     bool rendered_loading_ = true;
     std::size_t rendered_count_ = 0;
+    int64_t rendered_first_ts_ = 0;
+    int64_t rendered_last_ts_ = 0;
+    float rendered_min_ = 0.0f;
+    float rendered_max_ = 0.0f;
+    float rendered_avg_ = 0.0f;
 };
 
 } // namespace

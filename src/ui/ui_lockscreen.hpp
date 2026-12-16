@@ -40,7 +40,7 @@ private:
     void build_header();
     void build_snow_layer();
     void step_snow();
-    [[nodiscard]] bool is_night_at(int local_hour) const;
+    [[nodiscard]] bool is_night() const;
 
     struct Snowflake {
         lv_obj_t* dot = nullptr;

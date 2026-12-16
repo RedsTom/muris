@@ -26,6 +26,9 @@ public:
 
     [[nodiscard]] lv_obj_t* root() const { return root_; }
 
+    /** @brief Re-sync widget states from AppState (e.g. after a settings import). */
+    void refresh();
+
 private:
     void build_ambiance_card();
     void build_brightness_card();
@@ -38,6 +41,8 @@ private:
 
     lv_obj_t* root_ = nullptr;
     lv_obj_t* lbl_brightness_ = nullptr;
+    lv_obj_t* slider_ = nullptr;
+    lv_obj_t* sw_night_ = nullptr;
     lv_obj_t* lbl_night_mode_ = nullptr;
     std::array<lv_obj_t*, 3> ambiance_btns_{};
     std::array<lv_obj_t*, 4> timeout_btns_{};

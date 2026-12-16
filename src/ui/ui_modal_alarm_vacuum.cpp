@@ -1,18 +1,26 @@
 #include "ui_modal_body.hpp"
 
+#include "../app/entity_labels.hpp"
 #include "../app/i18n.hpp"
 #include "assets/ui_fonts.h"
 #include "ui_theme.hpp"
 
 #include <algorithm>
 #include <cstdio>
-#include <cstring>
 #include <vector>
 
 namespace ui {
 namespace {
 
 constexpr std::size_t kMaxPinLength = 8;
+
+/** @brief Typed keypad key: never identify actions by their translated label text. */
+struct PinKey {
+    enum class Kind { Digit, Clear, Submit };
+    Kind kind = Kind::Digit;
+    char digit = '0';
+    const char* label = "";
+};
 
 class PinPromptModalBody final : public IDeviceModalBody {
 public:
@@ -40,31 +48,33 @@ public:
         lv_obj_set_style_text_color(err_lbl_, theme::col_red(), 0);
         lv_obj_add_flag(err_lbl_, LV_OBJ_FLAG_HIDDEN);
 
-        static constexpr const char* kRows[4][3] = {
-            {"1", "2", "3"},
-            {"4", "5", "6"},
-            {"7", "8", "9"},
-            {i18n::kPinClear, "0", i18n::kPinOk},
-        };
-
         struct KeyCtx {
             PinPromptModalBody* self;
-            const char* key;
+            PinKey key;
         };
 
         for (int r = 0; r < 4; ++r) {
             lv_obj_t* row = theme::make_row(body, 56, LV_FLEX_ALIGN_START);
             lv_obj_set_style_pad_column(row, 10, 0);
             for (int c = 0; c < 3; ++c) {
-                const char* key = kRows[r][c];
-                const bool is_ok = (r == 3 && c == 2);
-                const bool is_clr = (r == 3 && c == 0);
+                PinKey key;
+                if (r == 3 && c == 0) {
+                    key = PinKey{PinKey::Kind::Clear, 0, i18n::kPinClear};
+                } else if (r == 3 && c == 2) {
+                    key = PinKey{PinKey::Kind::Submit, 0, i18n::kPinOk};
+                } else {
+                    const char digit = static_cast<char>('1' + r * 3 + c);
+                    static constexpr char kDigits[] = "0123456789";
+                    key = PinKey{PinKey::Kind::Digit, digit, &kDigits[digit - '0']};
+                }
+                const bool is_ok = (key.kind == PinKey::Kind::Submit);
+                const bool is_clr = (key.kind == PinKey::Kind::Clear);
                 lv_color_t bg = is_ok ? theme::col_green_dark()
                               : (is_clr ? theme::col_surface_alt() : theme::col_btn());
                 lv_color_t fg = is_ok ? theme::col_green()
                               : (is_clr ? theme::col_text_muted() : theme::col_text());
 
-                lv_obj_t* btn = theme::make_button(row, key, 0, 56, bg, &font_inter_24);
+                lv_obj_t* btn = theme::make_button(row, key.label, 0, 56, bg, &font_inter_24);
                 lv_obj_set_flex_grow(btn, 1);
                 if (auto* lbl = lv_obj_get_child(btn, 0)) lv_obj_set_style_text_color(lbl, fg, 0);
 
@@ -80,14 +90,14 @@ public:
     void sync(lv_obj_t* /*icon_lbl*/) override {}
 
 private:
-    void on_key(const char* key) {
+    void on_key(const PinKey& key) {
         if (err_lbl_ && !lv_obj_has_flag(err_lbl_, LV_OBJ_FLAG_HIDDEN)) {
             lv_obj_add_flag(err_lbl_, LV_OBJ_FLAG_HIDDEN);
         }
-        if (std::strcmp(key, i18n::kPinClear) == 0) {
+        if (key.kind == PinKey::Kind::Clear) {
             if (!pin_code_.empty()) pin_code_.pop_back();
             update_pin_display();
-        } else if (std::strcmp(key, i18n::kPinOk) == 0) {
+        } else if (key.kind == PinKey::Kind::Submit) {
             if (!pin_code_.empty()) {
                 const bool accepted = on_submit_ ? on_submit_(pin_code_) : true;
                 if (accepted) {
@@ -99,7 +109,7 @@ private:
                 }
             }
         } else if (pin_code_.size() < kMaxPinLength) {
-            pin_code_ += key;
+            pin_code_ += key.digit;
             update_pin_display();
         }
     }
@@ -172,23 +182,23 @@ public:
             lv_obj_set_style_text_color(r_title, theme::col_text_muted(), 0);
 
             lv_obj_t* rooms_wrap = theme::make_wrap_row(body, 8);
-            struct RoomCtx { VacuumModalBody* self; std::string name; };
+            struct RoomCtx { VacuumModalBody* self; std::string area_id; };
             for (const auto& area : state_.areas()) {
                 if (area.area_id == app::kUnassignedAreaId || area.name.empty()) continue;
                 lv_obj_t* btn = theme::make_button(rooms_wrap, area.name.c_str(), LV_SIZE_CONTENT, 42, theme::col_btn(), &font_inter_18);
                 lv_obj_set_style_pad_hor(btn, 16, 0);
-                auto* ctx = theme::attach_ctx(btn, RoomCtx{this, area.name});
+                auto* ctx = theme::attach_ctx(btn, RoomCtx{this, area.area_id});
                 lv_obj_add_event_cb(btn, [](lv_event_t* e) {
                     auto* c = static_cast<RoomCtx*>(lv_event_get_user_data(e));
                     auto* b = static_cast<lv_obj_t*>(lv_event_get_target(e));
                     auto& sel = c->self->selected_rooms_;
-                    auto it = std::find(sel.begin(), sel.end(), c->name);
+                    auto it = std::find(sel.begin(), sel.end(), c->area_id);
                     if (it != sel.end()) {
                         sel.erase(it);
                         lv_obj_set_style_bg_color(b, theme::col_btn(), 0);
                         lv_obj_set_style_border_color(b, theme::col_border(), 0);
                     } else {
-                        sel.push_back(c->name);
+                        sel.push_back(c->area_id);
                         lv_obj_set_style_bg_color(b, theme::col_btn_active(), 0);
                         lv_obj_set_style_border_color(b, theme::col_primary(), 0);
                     }
@@ -211,18 +221,12 @@ public:
         const auto* v = state_.find_vacuum(entity_id_);
         if (!v || !status_lbl_) return;
 
-        const char* st = i18n::kVacIdle;
-        if (v->state == "cleaning")       st = i18n::kVacCleaningFull;
-        else if (v->state == "docked")    st = i18n::kVacDockedFull;
-        else if (v->state == "paused")    st = i18n::kVacPaused;
-        else if (v->state == "returning") st = i18n::kVacReturningFull;
-        else if (v->state == "error")     st = i18n::kVacError;
-
-        char buf[64];
+        const std::string st = app::vacuum_state_label(v->state, true);
+        char buf[96];
         if (v->battery_level >= 0) {
-            std::snprintf(buf, sizeof(buf), i18n::kVacStateBatFmt, st, v->battery_level);
+            std::snprintf(buf, sizeof(buf), i18n::kVacStateBatFmt, st.c_str(), v->battery_level);
         } else {
-            std::snprintf(buf, sizeof(buf), i18n::kVacStateFmt, st);
+            std::snprintf(buf, sizeof(buf), i18n::kVacStateFmt, st.c_str());
         }
         lv_label_set_text(status_lbl_, buf);
     }
@@ -231,7 +235,7 @@ private:
     app::AppState& state_;
     std::string entity_id_;
     std::function<void()> on_close_;
-    std::vector<std::string> selected_rooms_;
+    std::vector<std::string> selected_rooms_; ///< selected area_ids (stable identifiers)
     lv_obj_t* status_lbl_ = nullptr;
 };
 
@@ -243,6 +247,9 @@ std::unique_ptr<IDeviceModalBody> make_alarm_modal_body(
     return std::make_unique<PinPromptModalBody>(
         body,
         [&state, entity_id](const std::string& pin) {
+            if (state.conn_state() != ha::HaConnState::Connected) {
+                return false; // stay open and show an error when HA is offline
+            }
             state.send_alarm_command(entity_id, "alarm_disarm", pin);
             return true;
         },

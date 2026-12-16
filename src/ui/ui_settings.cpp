@@ -22,7 +22,7 @@ SettingsView::SettingsView(
     LockScreenView& lockscreen,
     DeviceDetailModal* modal,
     std::function<void()> on_sync_ui
-) {
+) : state_(state) {
     root_ = lv_obj_create(parent);
     lv_obj_set_size(root_, theme::kScreenWidth, theme::kPanelHeight);
     lv_obj_set_pos(root_, 0, theme::kTopbarHeight);
@@ -47,7 +47,7 @@ SettingsView::SettingsView(
     wifi_tab_     = std::make_unique<SettingsWifiTab>(content_, state, wifi_mgr);
     display_tab_  = std::make_unique<SettingsDisplayTab>(content_, state, backlight, lockscreen, on_sync_ui);
     security_tab_ = std::make_unique<SettingsSecurityTab>(content_, state, modal);
-    advanced_tab_ = std::make_unique<SettingsAdvancedTab>(content_, state);
+    advanced_tab_ = std::make_unique<SettingsAdvancedTab>(content_, state, [this] { refresh_all(); });
 
     pages_[static_cast<std::size_t>(SettingsTab::Status)]   = status_tab_->root();
     pages_[static_cast<std::size_t>(SettingsTab::Devices)]  = devices_tab_->root();
@@ -57,7 +57,6 @@ SettingsView::SettingsView(
     pages_[static_cast<std::size_t>(SettingsTab::Advanced)] = advanced_tab_->root();
 
     select_tab(SettingsTab::Status);
-    rebuild_devices_list();
     sync(state);
 }
 
@@ -116,6 +115,7 @@ void SettingsView::build_drawer() {
 }
 
 void SettingsView::select_tab(SettingsTab tab) {
+    active_tab_ = tab;
     if (wifi_tab_ && tab != SettingsTab::Wifi) wifi_tab_->hide_keyboard();
     for (std::size_t i = 0; i < static_cast<std::size_t>(SettingsTab::Count); ++i) {
         const bool active = (i == static_cast<std::size_t>(tab));
@@ -131,6 +131,7 @@ void SettingsView::select_tab(SettingsTab tab) {
     if (tab == SettingsTab::Wifi && wifi_tab_) {
         wifi_tab_->request_auto_scan();
     }
+    if (on_tab_changed_) on_tab_changed_();
 }
 
 void SettingsView::sync(const app::AppState& state) {
@@ -138,6 +139,14 @@ void SettingsView::sync(const app::AppState& state) {
 }
 
 void SettingsView::rebuild_devices_list() {
+    if (devices_tab_) devices_tab_->rebuild();
+}
+
+void SettingsView::refresh_all() {
+    if (status_tab_) status_tab_->sync(state_);
+    if (display_tab_) display_tab_->refresh();
+    if (security_tab_) security_tab_->refresh();
+    if (wifi_tab_) wifi_tab_->refresh();
     if (devices_tab_) devices_tab_->rebuild();
 }
 

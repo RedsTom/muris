@@ -19,10 +19,14 @@ constexpr uint32_t kSnowTickMs = 50;
 constexpr int kNightEndHour = 7;
 constexpr int kNightStartHour = 20;
 
+bool is_stormy(app::WeatherCondition cond) {
+    return cond == app::WeatherCondition::Rainy ||
+           cond == app::WeatherCondition::RainThunder ||
+           cond == app::WeatherCondition::Snowy;
+}
+
 lv_color_t sky_color_for(bool night, app::WeatherCondition cond) {
-    const bool stormy = (cond == app::WeatherCondition::Rainy ||
-                         cond == app::WeatherCondition::RainThunder ||
-                         cond == app::WeatherCondition::Snowy);
+    const bool stormy = is_stormy(cond);
     if (night) return stormy ? theme::col_sky_night_storm() : theme::col_sky_night_sun();
     return stormy ? theme::col_sky_day_storm() : theme::col_sky_day_sun();
 }
@@ -153,7 +157,7 @@ void LockScreenView::set_ambiance(AmbianceMode mode) {
     ambiance_ = mode;
 }
 
-bool LockScreenView::is_night_at(int local_hour) const {
+bool LockScreenView::is_night() const {
     if (ambiance_ == AmbianceMode::Day) return false;
     if (ambiance_ == AmbianceMode::Night) return true;
     return auto_night_;
@@ -181,10 +185,8 @@ void LockScreenView::sync(const app::AppState& state) {
 
     const auto& w = state.weather();
     auto_night_ = state.is_night(tm_now.tm_hour);
-    const bool night = is_night_at(tm_now.tm_hour);
-    const bool stormy = (w.condition == app::WeatherCondition::Rainy ||
-                         w.condition == app::WeatherCondition::RainThunder ||
-                         w.condition == app::WeatherCondition::Snowy);
+    const bool night = is_night();
+    const bool stormy = is_stormy(w.condition);
 
     const int sky_key = (night ? 2 : 0) + (stormy ? 1 : 0);
     if (sky_key != last_sky_key_) {
@@ -208,11 +210,12 @@ void LockScreenView::sync(const app::AppState& state) {
         last_weather_key_ = weather_key;
     }
     if (w.available) {
-        if (last_weather_title_ != w.label) {
-            lv_label_set_text(lbl_weather_title_, w.label.c_str());
-            last_weather_title_ = w.label;
+        const std::string title = app::weather_condition_label(w.condition);
+        if (last_weather_title_ != title) {
+            lv_label_set_text(lbl_weather_title_, title.c_str());
+            last_weather_title_ = title;
         }
-        std::snprintf(buf, sizeof(buf), i18n::kWeatherBetweenFmt, w.temp_low, w.temp_high);
+        std::snprintf(buf, sizeof(buf), i18n::kWeatherBetweenUnitFmt, w.temp_low, "°C", w.temp_high, "°C");
         if (last_weather_range_ != buf) {
             lv_label_set_text(lbl_weather_range_, buf);
             last_weather_range_ = buf;

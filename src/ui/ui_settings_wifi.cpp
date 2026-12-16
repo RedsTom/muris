@@ -1,12 +1,13 @@
 #include "ui_settings_wifi.hpp"
 
+#include "ui_settings_helpers.hpp"
+
 #include "../app/i18n.hpp"
 #include "assets/ui_fonts.h"
 #include "ui_keyboard.hpp"
 #include "ui_theme.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstdio>
 
 namespace ui {
@@ -22,14 +23,6 @@ struct SavedCtx {
     SettingsWifiTab* tab;
     std::string ssid;
     std::string password;
-};
-
-struct ModalCtx {
-    SettingsWifiTab* tab;
-    lv_obj_t* overlay;
-    lv_obj_t* ta_ssid;
-    lv_obj_t* ta_pass;
-    lv_obj_t* lbl_error;
 };
 
 lv_obj_t* make_section_card(lv_obj_t* parent, lv_coord_t pad_row) {
@@ -109,34 +102,9 @@ lv_obj_t* make_net_button(lv_obj_t* parent, lv_flex_align_t main_align) {
     return btn;
 }
 
-lv_obj_t* make_modal_ta(lv_obj_t* parent, const char* placeholder) {
-    lv_obj_t* ta = lv_textarea_create(parent);
-    lv_obj_set_width(ta, LV_PCT(100));
-    lv_textarea_set_one_line(ta, true);
-    lv_textarea_set_placeholder_text(ta, placeholder);
-    lv_obj_set_style_bg_color(ta, theme::col_surface_alt(), 0);
-    lv_obj_set_style_text_color(ta, theme::col_text(), 0);
-    lv_obj_set_style_text_font(ta, &font_inter_18, 0);
-    lv_obj_set_style_border_color(ta, theme::col_border(), 0);
-    return ta;
-}
-
 std::string textarea_text(lv_obj_t* ta) {
     const char* text = lv_textarea_get_text(ta);
     return text ? text : "";
-}
-
-std::string saved_password_for(app::AppState& state, const std::string& ssid) {
-    for (const auto& profile : state.wifi_profiles()) {
-        if (profile.ssid == ssid) return profile.password;
-    }
-    return {};
-}
-
-bool contains_ci(const std::string& text, const char* needle) {
-    std::string low = text;
-    for (char& ch : low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    return low.find(needle) != std::string::npos;
 }
 
 } // namespace
@@ -190,13 +158,16 @@ SettingsWifiTab::SettingsWifiTab(lv_obj_t* parent, app::AppState& state, platfor
     build_available_section(right_col);
 
     wifi_mgr_.set_callbacks(
-        [this](const std::vector<platform::WifiNetwork>& nets, const std::string& status) {
+        [this](bool failed, const std::vector<platform::WifiNetwork>& nets, const std::string& message) {
             note_scan_signal(nets);
-            on_scan_result(nets, status);
+            on_scan_result(failed, nets, message);
             rebuild_connected_card();
         },
-        [this](bool ok, const std::string&) {
+        [this](bool ok, const std::string& message) {
             set_conn_status(ok ? ConnConnected : ConnFailed);
+            if (!ok && !message.empty()) {
+                set_status(message.c_str(), theme::col_amber());
+            }
             defer_saved_rebuild();
         }
     );
@@ -229,6 +200,14 @@ SettingsWifiTab::~SettingsWifiTab() {
         lv_obj_delete(keyboard_);
         keyboard_ = nullptr;
     }
+    if (wifi_modal_overlay_) {
+        lv_obj_delete(wifi_modal_overlay_);
+        wifi_modal_overlay_ = nullptr;
+        wifi_modal_title_ = nullptr;
+        wifi_modal_ta_ssid_ = nullptr;
+        wifi_modal_ta_pass_ = nullptr;
+        wifi_modal_lbl_error_ = nullptr;
+    }
 }
 
 void SettingsWifiTab::hide_keyboard() {
@@ -250,11 +229,25 @@ void SettingsWifiTab::set_status(const char* text, lv_color_t color) {
     lv_obj_set_style_text_color(lbl_status_, color, 0);
 }
 
+void SettingsWifiTab::set_modal_error(const char* text) {
+    if (!wifi_modal_lbl_error_) return;
+    lv_label_set_text(wifi_modal_lbl_error_, text ? text : "");
+    if (text && text[0]) lv_obj_remove_flag(wifi_modal_lbl_error_, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(wifi_modal_lbl_error_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void SettingsWifiTab::refresh() {
+    rebuild_saved_rows();
+    rebuild_connected_card();
+}
+
 void SettingsWifiTab::request_auto_scan() {
     if (!lbl_status_ || !wifi_list_) return;
     set_status(i18n::kWifiScanning, theme::col_amber());
     lv_obj_clean(wifi_list_);
-    wifi_mgr_.start_scan();
+    if (!wifi_mgr_.start_scan()) {
+        set_status(i18n::kWifiScanError, theme::col_amber());
+    }
 }
 
 void SettingsWifiTab::apply_link_signal(int signal_percent) {
@@ -283,6 +276,7 @@ void SettingsWifiTab::rebuild_connected_card() {
     lv_obj_remove_flag(connected_card_, LV_OBJ_FLAG_HIDDEN);
 
     const bool has_ssid = !state_.wifi_ssid().empty();
+    const bool radio_connected = wifi_mgr_.is_connected();
     const char* title = i18n::kWifiNotConnected;
     lv_color_t color = theme::col_text_muted();
     if (conn_status_ == ConnConnecting) {
@@ -291,7 +285,7 @@ void SettingsWifiTab::rebuild_connected_card() {
     } else if (conn_status_ == ConnFailed) {
         title = i18n::kWifiConnectFailed;
         color = theme::col_amber();
-    } else if (has_ssid) {
+    } else if (radio_connected || conn_status_ == ConnConnected) {
         title = i18n::kWifiConnectedTitle;
         color = theme::col_green();
     }
@@ -431,28 +425,21 @@ bool SettingsWifiTab::connect_to(const std::string& ssid, const std::string& pas
     last_signal_ = -1;
     link_known_ = false;
     state_.set_wifi_credentials(ssid, password);
-    wifi_mgr_.connect(ssid, password);
     defer_saved_rebuild();
+    if (!wifi_mgr_.connect(ssid, password)) {
+        set_conn_status(ConnFailed);
+        set_status(i18n::kWifiConnectFailed, theme::col_amber());
+        return false;
+    }
     set_conn_status(ConnConnecting);
     return true;
 }
 
-void SettingsWifiTab::open_wifi_connect_modal(const std::string& ssid, bool ssid_locked, const std::string& preset_password) {
-    hide_keyboard();
-
-    lv_obj_t* overlay = theme::make_backdrop(lv_screen_active());
-    lv_obj_t* dialog = lv_obj_create(overlay);
-    theme::style_card(dialog);
-    lv_obj_set_style_radius(dialog, 20, 0);
-    lv_obj_set_width(dialog, 560);
-    lv_obj_set_height(dialog, LV_SIZE_CONTENT);
-    // Keep the dialog above the on-screen keyboard area.
-    lv_obj_align(dialog, LV_ALIGN_TOP_MID, 0, 60);
-    lv_obj_set_style_pad_all(dialog, 24, 0);
-    lv_obj_set_flex_flow(dialog, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_style_pad_row(dialog, 14, 0);
+void SettingsWifiTab::build_wifi_modal() {
+    if (wifi_modal_overlay_) return;
+    wifi_modal_overlay_ = theme::make_backdrop(lv_screen_active());
+    lv_obj_t* dialog = settings::make_dialog(wifi_modal_overlay_, 560, 60, 24, 14);
     lv_obj_add_flag(dialog, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(dialog, LV_OBJ_FLAG_SCROLLABLE);
 
     lv_obj_t* hdr = theme::make_row(dialog, LV_SIZE_CONTENT, LV_FLEX_ALIGN_SPACE_BETWEEN);
     lv_obj_set_style_pad_column(hdr, 10, 0);
@@ -465,33 +452,33 @@ void SettingsWifiTab::open_wifi_connect_modal(const std::string& ssid, bool ssid
     lv_label_set_text(title_ico, icons::kWifi);
     lv_obj_set_style_text_font(title_ico, &font_feather_22, 0);
     lv_obj_set_style_text_color(title_ico, theme::col_primary(), 0);
-    lv_obj_t* title = lv_label_create(title_wrap);
-    lv_label_set_text(title, ssid_locked ? ssid.c_str() : i18n::kWifiNewNetwork);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(title, &font_inter_24, 0);
-    lv_obj_set_style_text_color(title, theme::col_text(), 0);
-    lv_obj_set_flex_grow(title, 1);
-
-    auto* ctx = theme::attach_ctx(overlay, ModalCtx{this, overlay, nullptr, nullptr, nullptr});
+    wifi_modal_title_ = lv_label_create(title_wrap);
+    lv_label_set_text(wifi_modal_title_, i18n::kWifiNewNetwork);
+    lv_label_set_long_mode(wifi_modal_title_, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_font(wifi_modal_title_, &font_inter_24, 0);
+    lv_obj_set_style_text_color(wifi_modal_title_, theme::col_text(), 0);
+    lv_obj_set_flex_grow(wifi_modal_title_, 1);
 
     lv_obj_t* btn_close = theme::make_close_button(hdr);
     lv_obj_add_event_cb(btn_close, [](lv_event_t* e) {
-        auto* modal = static_cast<ModalCtx*>(lv_event_get_user_data(e));
-        modal->tab->hide_keyboard();
-        lv_obj_delete_async(modal->overlay);
-    }, LV_EVENT_CLICKED, ctx);
+        static_cast<SettingsWifiTab*>(lv_event_get_user_data(e))->close_wifi_modal();
+    }, LV_EVENT_CLICKED, this);
 
-    lv_obj_t* ta_ssid = make_modal_ta(dialog, i18n::kWifiSsidHint);
-    lv_textarea_set_text(ta_ssid, ssid.c_str());
-    if (ssid_locked) lv_obj_add_state(ta_ssid, LV_STATE_DISABLED);
+    wifi_modal_ta_ssid_ = settings::make_textfield(dialog, i18n::kWifiSsidHint);
+    auto bind_kb = [this](lv_obj_t* ta) {
+        lv_obj_add_event_cb(ta, [](lv_event_t* e) {
+            auto* self = static_cast<SettingsWifiTab*>(lv_event_get_user_data(e));
+            self->show_keyboard_for(static_cast<lv_obj_t*>(lv_event_get_target(e)));
+        }, LV_EVENT_FOCUSED, this);
+    };
+    bind_kb(wifi_modal_ta_ssid_);
 
     lv_obj_t* pass_row = theme::make_row(dialog, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_column(pass_row, 10, 0);
-    lv_obj_t* ta_pass = make_modal_ta(pass_row, i18n::kWifiPassHint);
-    lv_obj_set_width(ta_pass, 0);
-    lv_obj_set_flex_grow(ta_pass, 1);
-    lv_textarea_set_password_mode(ta_pass, true);
-    lv_textarea_set_text(ta_pass, preset_password.c_str());
+    wifi_modal_ta_pass_ = settings::make_textfield(pass_row, i18n::kWifiPassHint, true);
+    lv_obj_set_width(wifi_modal_ta_pass_, 0);
+    lv_obj_set_flex_grow(wifi_modal_ta_pass_, 1);
+    bind_kb(wifi_modal_ta_pass_);
 
     lv_obj_t* btn_eye = theme::make_button(pass_row, icons::kEye, 48, 44, theme::col_surface_alt(), &font_feather_22);
     lv_obj_add_event_cb(btn_eye, [](lv_event_t* e) {
@@ -500,59 +487,71 @@ void SettingsWifiTab::open_wifi_connect_modal(const std::string& ssid, bool ssid
         const bool hidden = !lv_textarea_get_password_mode(ta);
         lv_textarea_set_password_mode(ta, hidden);
         if (auto* ico = lv_obj_get_child(btn, 0)) lv_label_set_text(ico, hidden ? icons::kEye : icons::kEyeOff);
-    }, LV_EVENT_CLICKED, ta_pass);
+    }, LV_EVENT_CLICKED, wifi_modal_ta_pass_);
 
-    lv_obj_t* lbl_error = lv_label_create(dialog);
-    lv_obj_set_style_text_font(lbl_error, &font_inter_18, 0);
-    lv_obj_set_style_text_color(lbl_error, theme::col_amber(), 0);
-    lv_label_set_text(lbl_error, "");
-    lv_obj_add_flag(lbl_error, LV_OBJ_FLAG_HIDDEN);
-
-    ctx->ta_ssid = ta_ssid;
-    ctx->ta_pass = ta_pass;
-    ctx->lbl_error = lbl_error;
+    wifi_modal_lbl_error_ = lv_label_create(dialog);
+    lv_obj_set_style_text_font(wifi_modal_lbl_error_, &font_inter_18, 0);
+    lv_obj_set_style_text_color(wifi_modal_lbl_error_, theme::col_amber(), 0);
+    lv_label_set_text(wifi_modal_lbl_error_, "");
+    lv_obj_add_flag(wifi_modal_lbl_error_, LV_OBJ_FLAG_HIDDEN);
 
     lv_obj_t* btn_save = theme::make_icon_button(dialog, icons::kCheck, i18n::kSave, LV_PCT(100), 46, theme::col_green_dark());
     lv_obj_add_event_cb(btn_save, [](lv_event_t* e) {
-        auto* modal = static_cast<ModalCtx*>(lv_event_get_user_data(e));
-        const std::string network = textarea_text(modal->ta_ssid);
-        const std::string password = textarea_text(modal->ta_pass);
+        auto* tab = static_cast<SettingsWifiTab*>(lv_event_get_user_data(e));
+        const std::string network = textarea_text(tab->wifi_modal_ta_ssid_);
+        const std::string password = textarea_text(tab->wifi_modal_ta_pass_);
         if (network.empty()) {
-            lv_label_set_text(modal->lbl_error, i18n::kWifiEnterSsid);
-            lv_obj_remove_flag(modal->lbl_error, LV_OBJ_FLAG_HIDDEN);
+            tab->set_modal_error(i18n::kWifiEnterSsid);
             return;
         }
-        lv_obj_add_flag(modal->lbl_error, LV_OBJ_FLAG_HIDDEN);
-        SettingsWifiTab* tab = modal->tab;
-        lv_obj_t* overlay = modal->overlay;
-        if (tab->connect_to(network, password)) lv_obj_delete_async(overlay);
-    }, LV_EVENT_CLICKED, ctx);
+        tab->set_modal_error(nullptr);
+        if (tab->connect_to(network, password)) {
+            tab->close_wifi_modal();
+        } else {
+            tab->set_modal_error(i18n::kWifiConnectFailed);
+        }
+    }, LV_EVENT_CLICKED, this);
 
-    auto bind_kb = [this](lv_obj_t* ta) {
-        lv_obj_add_event_cb(ta, [](lv_event_t* e) {
-            auto* self = static_cast<SettingsWifiTab*>(lv_event_get_user_data(e));
-            self->show_keyboard_for(static_cast<lv_obj_t*>(lv_event_get_target(e)));
-        }, LV_EVENT_FOCUSED, this);
-    };
-    bind_kb(ta_ssid);
-    bind_kb(ta_pass);
+    lv_obj_add_flag(wifi_modal_overlay_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void SettingsWifiTab::close_wifi_modal() {
+    hide_keyboard();
+    if (wifi_modal_overlay_) lv_obj_add_flag(wifi_modal_overlay_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void SettingsWifiTab::open_wifi_connect_modal(const std::string& ssid, bool ssid_locked, const std::string& preset_password) {
+    hide_keyboard();
+    build_wifi_modal();
+
+    lv_label_set_text(wifi_modal_title_, ssid_locked ? ssid.c_str() : i18n::kWifiNewNetwork);
+    lv_textarea_set_text(wifi_modal_ta_ssid_, ssid.c_str());
+    if (ssid_locked) lv_obj_add_state(wifi_modal_ta_ssid_, LV_STATE_DISABLED);
+    else lv_obj_remove_state(wifi_modal_ta_ssid_, LV_STATE_DISABLED);
+    lv_textarea_set_text(wifi_modal_ta_pass_, preset_password.c_str());
+    set_modal_error(nullptr);
+
+    lv_obj_remove_flag(wifi_modal_overlay_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(wifi_modal_overlay_);
 
     if (!ssid_locked) {
-        lv_obj_add_state(ta_ssid, LV_STATE_FOCUSED);
-        show_keyboard_for(ta_ssid);
+        lv_obj_add_state(wifi_modal_ta_ssid_, LV_STATE_FOCUSED);
+        show_keyboard_for(wifi_modal_ta_ssid_);
     } else if (preset_password.empty()) {
-        lv_obj_add_state(ta_pass, LV_STATE_FOCUSED);
-        show_keyboard_for(ta_pass);
+        lv_obj_add_state(wifi_modal_ta_pass_, LV_STATE_FOCUSED);
+        show_keyboard_for(wifi_modal_ta_pass_);
     }
 }
 
 void SettingsWifiTab::on_scan_result(
+    bool failed,
     const std::vector<platform::WifiNetwork>& networks,
-    const std::string& status
+    const std::string& /*message*/
 ) {
-    if (networks.empty()) {
-        const bool error = contains_ci(status, "fail") || contains_ci(status, "error");
-        set_status(error ? i18n::kWifiScanError : i18n::kWifiScanEmpty, theme::col_amber());
+    if (failed) {
+        set_status(i18n::kWifiScanFailed, theme::col_amber());
+    } else if (networks.empty()) {
+        set_status(i18n::kWifiScanEmpty, theme::col_amber());
     } else {
         char buf[64];
         std::snprintf(buf, sizeof(buf),
@@ -587,9 +586,9 @@ void SettingsWifiTab::on_scan_result(
             lv_obj_set_style_text_color(lock_ico, theme::col_text_muted(), 0);
         }
 
-        auto* ctx = theme::attach_ctx(btn, NetCtx{
-            this, net.ssid, saved_password_for(state_, net.ssid)
-        });
+        std::string saved_pw;
+        (void)state_.wifi_password_for(net.ssid, saved_pw);
+        auto* ctx = theme::attach_ctx(btn, NetCtx{this, net.ssid, std::move(saved_pw)});
         lv_obj_add_event_cb(btn, [](lv_event_t* e) {
             auto* row = static_cast<NetCtx*>(lv_event_get_user_data(e));
             row->tab->open_wifi_connect_modal(row->ssid, true, row->preset_password);

@@ -7,9 +7,6 @@
 #include <algorithm>
 
 namespace ui {
-namespace {
-constexpr lv_coord_t kPillsBarH = 74;
-} // namespace
 
 DrawerLayout create_drawer_layout(lv_obj_t* parent) {
     DrawerLayout l{};
@@ -46,10 +43,10 @@ DrawerLayout create_drawer_layout(lv_obj_t* parent) {
     lv_obj_remove_flag(right_area, LV_OBJ_FLAG_SCROLLABLE);
 
     l.pills_bar = lv_obj_create(right_area);
-    lv_obj_set_size(l.pills_bar, LV_PCT(100), kPillsBarH);
+    lv_obj_set_size(l.pills_bar, LV_PCT(100), theme::kPillsBarH);
     lv_obj_set_style_bg_opa(l.pills_bar, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(l.pills_bar, 0, 0);
-    lv_obj_set_style_pad_hor(l.pills_bar, 28, 0);
+    lv_obj_set_style_pad_hor(l.pills_bar, theme::kGridPadHor, 0);
     lv_obj_set_style_pad_top(l.pills_bar, 18, 0);
     lv_obj_set_style_pad_bottom(l.pills_bar, 10, 0);
     lv_obj_set_style_pad_column(l.pills_bar, 12, 0);
@@ -57,14 +54,14 @@ DrawerLayout create_drawer_layout(lv_obj_t* parent) {
     lv_obj_set_scrollbar_mode(l.pills_bar, LV_SCROLLBAR_MODE_AUTO);
 
     l.grid = lv_obj_create(right_area);
-    lv_obj_set_size(l.grid, LV_PCT(100), theme::kPanelHeight - kPillsBarH);
+    lv_obj_set_size(l.grid, LV_PCT(100), theme::kPanelHeight - theme::kPillsBarH);
     lv_obj_set_style_bg_opa(l.grid, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(l.grid, 0, 0);
-    lv_obj_set_style_pad_hor(l.grid, 28, 0);
-    lv_obj_set_style_pad_top(l.grid, 8, 0);
-    lv_obj_set_style_pad_bottom(l.grid, 24, 0);
-    lv_obj_set_style_pad_row(l.grid, 16, 0);
-    lv_obj_set_style_pad_column(l.grid, 16, 0);
+    lv_obj_set_style_pad_hor(l.grid, theme::kGridPadHor, 0);
+    lv_obj_set_style_pad_top(l.grid, theme::kGridPadTop, 0);
+    lv_obj_set_style_pad_bottom(l.grid, theme::kGridPadBottom, 0);
+    lv_obj_set_style_pad_row(l.grid, theme::kGridGap, 0);
+    lv_obj_set_style_pad_column(l.grid, theme::kGridGap, 0);
     lv_obj_set_flex_flow(l.grid, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_flex_align(l.grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_set_scrollbar_mode(l.grid, LV_SCROLLBAR_MODE_AUTO);

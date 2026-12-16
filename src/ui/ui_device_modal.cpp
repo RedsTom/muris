@@ -78,8 +78,8 @@ void DeviceDetailModal::close() {
     if (!overlay_ || lv_obj_has_flag(overlay_, LV_OBJ_FLAG_HIDDEN)) return;
     lv_obj_add_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
     close_deferred_.schedule([this] {
-        if (body_) lv_obj_clean(body_);
         active_body_.reset();
+        if (body_) lv_obj_clean(body_);
     });
 }
 
@@ -90,8 +90,8 @@ void DeviceDetailModal::begin_open(
     const std::string& subtitle
 ) {
     close_deferred_.cancel();
-    lv_obj_clean(body_);
     active_body_.reset();
+    lv_obj_clean(body_);
 
     lv_label_set_text(icon_lbl_, icon);
     lv_obj_set_style_text_color(icon_lbl_, icon_color, 0);

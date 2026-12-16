@@ -50,18 +50,33 @@ public:
     /** @brief Switch active Settings tab and hide the Wi-Fi keyboard if leaving Wi-Fi. */
     void select_tab(SettingsTab tab);
 
+    /** @brief Return the currently visible Settings tab. */
+    [[nodiscard]] SettingsTab active_tab() const { return active_tab_; }
+
+    /** @brief Called after select_tab() switched to another tab (used for lazy rebuilds). */
+    void set_tab_changed_callback(std::function<void()> cb) { on_tab_changed_ = std::move(cb); }
+
     /** @brief Synchronize dynamic labels (HA status, stats). */
     void sync(const app::AppState& state);
 
     /** @brief Rebuild device visibility rows and indoor sensor selector choices. */
     void rebuild_devices_list();
 
+    /**
+     * @brief Refresh every settings tab from AppState (used after a backup import).
+     */
+    void refresh_all();
+
 private:
     void build_drawer();
+
+    app::AppState& state_;
 
     lv_obj_t* root_ = nullptr;
     lv_obj_t* drawer_ = nullptr;
     lv_obj_t* content_ = nullptr;
+    SettingsTab active_tab_ = SettingsTab::Status;
+    std::function<void()> on_tab_changed_;
 
     std::array<lv_obj_t*, static_cast<std::size_t>(SettingsTab::Count)> nav_btns_{};
     std::array<lv_obj_t*, static_cast<std::size_t>(SettingsTab::Count)> pages_{};

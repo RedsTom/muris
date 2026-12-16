@@ -1,5 +1,6 @@
 #include "ui_modal_body.hpp"
 
+#include "../app/entity_labels.hpp"
 #include "../app/i18n.hpp"
 #include "assets/ui_fonts.h"
 #include "ui_theme.hpp"
@@ -10,28 +11,6 @@
 
 namespace ui {
 namespace {
-
-const char* translate_hvac_mode(const std::string& m) {
-    if (m == "off")       return i18n::kModeOff;
-    if (m == "heat")      return i18n::kModeHeat;
-    if (m == "cool")      return i18n::kModeCool;
-    if (m == "heat_cool" || m == "auto") return i18n::kModeAuto;
-    if (m == "dry")       return i18n::kModeDry;
-    if (m == "fan_only")  return i18n::kModeFan;
-    return m.c_str();
-}
-
-const char* translate_preset_mode(const std::string& p) {
-    if (p == "none")     return i18n::kPresetNone;
-    if (p == "eco")      return i18n::kPresetEco;
-    if (p == "comfort")  return i18n::kPresetComfort;
-    if (p == "boost")    return i18n::kPresetBoost;
-    if (p == "away")     return i18n::kPresetAway;
-    if (p == "sleep")    return i18n::kPresetSleep;
-    if (p == "home")     return i18n::kPresetHome;
-    if (p == "activity") return i18n::kPresetActivity;
-    return p.c_str();
-}
 
 class ClimateModalBody final : public IDeviceModalBody {
 public:
@@ -79,8 +58,8 @@ public:
         if (!cl) return;
 
         if (current_lbl_) {
-            char buf[32];
-            std::snprintf(buf, sizeof(buf), i18n::kCurrentTempFmt, cl->current_temp);
+            char buf[48];
+            std::snprintf(buf, sizeof(buf), i18n::kCurrentTempUnitFmt, cl->current_temp, "°C");
             lv_label_set_text(current_lbl_, buf);
         }
         if (slider_ && target_lbl_ && !dragging_) {
@@ -127,7 +106,8 @@ private:
 
         struct Ctx { ClimateModalBody* self; std::string mode; };
         for (const auto& m : h_modes) {
-            lv_obj_t* btn = theme::make_button(wrap, translate_hvac_mode(m), LV_SIZE_CONTENT, 44, theme::col_btn(), &font_inter_18);
+            const std::string label = app::hvac_mode_label(m);
+            lv_obj_t* btn = theme::make_button(wrap, label.c_str(), LV_SIZE_CONTENT, 44, theme::col_btn(), &font_inter_18);
             lv_obj_set_style_pad_hor(btn, 16, 0);
             auto* ctx = theme::attach_ctx(btn, Ctx{this, m});
             lv_obj_add_event_cb(btn, [](lv_event_t* e) {
@@ -149,7 +129,8 @@ private:
         lv_obj_t* wrap = theme::make_wrap_row(body, 8);
         struct Ctx { ClimateModalBody* self; std::string preset; };
         for (const auto& p : target.preset_modes) {
-            lv_obj_t* btn = theme::make_button(wrap, translate_preset_mode(p), LV_SIZE_CONTENT, 42, theme::col_btn(), &font_inter_18);
+            const std::string label = app::preset_mode_label(p);
+            lv_obj_t* btn = theme::make_button(wrap, label.c_str(), LV_SIZE_CONTENT, 42, theme::col_btn(), &font_inter_18);
             lv_obj_set_style_pad_hor(btn, 14, 0);
             auto* ctx = theme::attach_ctx(btn, Ctx{this, p});
             lv_obj_add_event_cb(btn, [](lv_event_t* e) {

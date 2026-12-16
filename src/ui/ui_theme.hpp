@@ -5,6 +5,7 @@
 #include "assets/ui_images.h"
 #include "lvgl.h"
 
+#include <functional>
 #include <utility>
 
 namespace ui::theme {
@@ -18,6 +19,31 @@ inline constexpr lv_coord_t kPanelHeight   = kBottomBarY - kTopbarHeight;
 inline constexpr lv_coord_t kDrawerWidth   = 220;
 inline constexpr lv_coord_t kCardRadius    = 14;
 inline constexpr lv_coord_t kButtonRadius  = 8;
+
+/* Shared grid / card geometry (calibrated for 1280x800) */
+inline constexpr lv_coord_t kGridGap        = 16;
+inline constexpr lv_coord_t kGridPadHor     = 28;
+inline constexpr lv_coord_t kGridPadTop     = 8;
+inline constexpr lv_coord_t kGridPadBottom  = 24;
+inline constexpr lv_coord_t kPillsBarH      = 74;
+inline constexpr lv_coord_t kCardPad        = 16;
+
+inline constexpr lv_coord_t kLightCardW        = 310;
+inline constexpr lv_coord_t kLightCardH        = 150;
+inline constexpr lv_coord_t kCoverCardW        = 440;
+inline constexpr lv_coord_t kCoverCardH        = 152;
+inline constexpr lv_coord_t kClimateCardW      = 494;
+inline constexpr lv_coord_t kClimateCardH      = 176;
+inline constexpr lv_coord_t kAlarmCardW        = 520;
+inline constexpr lv_coord_t kAlarmCardH        = 140;
+inline constexpr lv_coord_t kSensorCardW       = 324;
+inline constexpr lv_coord_t kSensorCardH       = 146;
+inline constexpr lv_coord_t kLockCardW         = 324;
+inline constexpr lv_coord_t kLockCardH         = 140;
+inline constexpr lv_coord_t kBinarySensorCardW = 324;
+inline constexpr lv_coord_t kBinarySensorCardH = 132;
+inline constexpr lv_coord_t kVacuumCardW       = 440;
+inline constexpr lv_coord_t kVacuumCardH       = 140;
 
 /* Modern dark slate palette */
 inline lv_color_t col_bg()          { return lv_color_hex(0x14161D); }
@@ -56,6 +82,32 @@ inline T* attach_ctx(lv_obj_t* obj, T value) {
         delete static_cast<T*>(lv_event_get_user_data(e));
     }, LV_EVENT_DELETE, ptr);
     return ptr;
+}
+
+/** @brief Bind a click handler to an LVGL object whose context is freed on LV_EVENT_DELETE. */
+inline void on_click(lv_obj_t* obj, std::function<void()> fn) {
+    struct ClickCtx { std::function<void()> fn; };
+    auto* ctx = attach_ctx(obj, ClickCtx{std::move(fn)});
+    lv_obj_add_event_cb(obj, [](lv_event_t* e) {
+        auto* c = static_cast<ClickCtx*>(lv_event_get_user_data(e));
+        if (c && c->fn) c->fn();
+    }, LV_EVENT_CLICKED, ctx);
+}
+
+/**
+ * @brief Bind a long-press handler to an LVGL object.
+ *
+ * Waits for the touch release (AGENTS.md LVGL 9 rule) so opening a modal from
+ * the handler cannot immediately close it or trigger underlying widgets.
+ */
+inline void on_long_press(lv_obj_t* obj, std::function<void()> fn) {
+    struct PressCtx { std::function<void()> fn; };
+    auto* ctx = attach_ctx(obj, PressCtx{std::move(fn)});
+    lv_obj_add_event_cb(obj, [](lv_event_t* e) {
+        auto* c = static_cast<PressCtx*>(lv_event_get_user_data(e));
+        lv_indev_wait_release(lv_indev_active());
+        if (c && c->fn) c->fn();
+    }, LV_EVENT_LONG_PRESSED, ctx);
 }
 
 /** @brief Map a normalized WeatherCondition to its embedded LVGL image descriptor. */
@@ -210,6 +262,17 @@ inline void style_button_no_press_morph(lv_obj_t* btn) {
     lv_obj_set_ext_click_area(btn, 10);
 }
 
+/** @brief Apply shared button styling (no press morph, rounded dark background, subtle border). */
+inline void style_button_base(lv_obj_t* btn, lv_color_t bg_color, lv_coord_t radius = kButtonRadius) {
+    style_button_no_press_morph(btn);
+    lv_obj_set_style_bg_color(btn, bg_color, 0);
+    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(btn, radius, 0);
+    lv_obj_set_style_shadow_width(btn, 0, 0);
+    lv_obj_set_style_border_width(btn, 1, 0);
+    lv_obj_set_style_border_color(btn, col_border(), 0);
+}
+
 /** @brief Enlarge LVGL switch visuals and touch hitbox for comfortable wall-panel tapping. */
 inline void style_switch(lv_obj_t* sw) {
     lv_obj_set_size(sw, 62, 34);
@@ -226,15 +289,9 @@ inline lv_obj_t* make_button(
     const lv_font_t* font = &font_inter_18
 ) {
     lv_obj_t* btn = lv_button_create(parent);
-    style_button_no_press_morph(btn);
+    style_button_base(btn, bg_color);
     if (w > 0) lv_obj_set_width(btn, w);
     if (h > 0) lv_obj_set_height(btn, h);
-    lv_obj_set_style_bg_color(btn, bg_color, 0);
-    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(btn, kButtonRadius, 0);
-    lv_obj_set_style_shadow_width(btn, 0, 0);
-    lv_obj_set_style_border_width(btn, 1, 0);
-    lv_obj_set_style_border_color(btn, col_border(), 0);
 
     lv_obj_t* lbl = lv_label_create(btn);
     lv_label_set_text(lbl, text);
@@ -247,14 +304,8 @@ inline lv_obj_t* make_button(
 /** @brief Create a square icon-only close (X) button for dialogs. */
 inline lv_obj_t* make_close_button(lv_obj_t* parent, lv_coord_t size = 42, lv_color_t bg_color = col_btn()) {
     lv_obj_t* btn = lv_button_create(parent);
-    style_button_no_press_morph(btn);
+    style_button_base(btn, bg_color);
     lv_obj_set_size(btn, size, size);
-    lv_obj_set_style_bg_color(btn, bg_color, 0);
-    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(btn, kButtonRadius, 0);
-    lv_obj_set_style_shadow_width(btn, 0, 0);
-    lv_obj_set_style_border_width(btn, 1, 0);
-    lv_obj_set_style_border_color(btn, col_border(), 0);
 
     lv_obj_t* ico = lv_label_create(btn);
     lv_label_set_text(ico, icons::kX);
@@ -276,16 +327,10 @@ inline lv_obj_t* make_icon_button(
     lv_coord_t pad_col = 8
 ) {
     lv_obj_t* btn = lv_button_create(parent);
-    style_button_no_press_morph(btn);
+    style_button_base(btn, bg_color);
     if (w > 0) lv_obj_set_width(btn, w);
     else       lv_obj_set_width(btn, LV_SIZE_CONTENT);
     if (h > 0) lv_obj_set_height(btn, h);
-    lv_obj_set_style_bg_color(btn, bg_color, 0);
-    lv_obj_set_style_bg_opa(btn, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(btn, kButtonRadius, 0);
-    lv_obj_set_style_shadow_width(btn, 0, 0);
-    lv_obj_set_style_border_width(btn, 1, 0);
-    lv_obj_set_style_border_color(btn, col_border(), 0);
     lv_obj_set_style_pad_hor(btn, pad_hor, 0);
     lv_obj_set_style_pad_ver(btn, (h > 0) ? 0 : 8, 0);
     lv_obj_set_style_pad_column(btn, pad_col, 0);
@@ -304,6 +349,25 @@ inline lv_obj_t* make_icon_button(
     return btn;
 }
 
+/** @brief Create a square icon-only button (bottom navigation home/settings, toolbar actions). */
+inline lv_obj_t* make_square_icon_button(
+    lv_obj_t* parent,
+    const char* icon_utf8,
+    lv_coord_t size = 48,
+    lv_color_t bg_color = col_btn()
+) {
+    lv_obj_t* btn = lv_button_create(parent);
+    style_button_base(btn, bg_color);
+    lv_obj_set_size(btn, size, size);
+
+    lv_obj_t* ico = lv_label_create(btn);
+    lv_label_set_text(ico, icon_utf8);
+    lv_obj_set_style_text_font(ico, &font_feather_22, 0);
+    lv_obj_set_style_text_color(ico, col_text(), 0);
+    lv_obj_center(ico);
+    return btn;
+}
+
 /** @brief Create a Figma bottom-bar navigation button with a Feather icon + Inter label. */
 inline lv_obj_t* make_nav_button(
     lv_obj_t* parent,
@@ -311,6 +375,18 @@ inline lv_obj_t* make_nav_button(
     const char* text
 ) {
     return make_icon_button(parent, icon_utf8, text, 0, 48, col_btn(), 16, 10);
+}
+
+/** @brief Create a filter pill button shared by the device and temperature filter bars. */
+inline lv_obj_t* make_filter_pill(lv_obj_t* parent, const char* icon_utf8, const char* text) {
+    return make_icon_button(parent, icon_utf8, text, 0, 40, col_btn(), 14, 8);
+}
+
+/** @brief Apply the shared selected/unselected look to a filter pill. */
+inline void style_filter_pill(lv_obj_t* pill, bool active) {
+    if (!pill) return;
+    lv_obj_set_style_bg_color(pill, active ? col_btn_active() : col_btn(), 0);
+    lv_obj_set_style_border_color(pill, active ? col_primary() : col_border(), 0);
 }
 
 } // namespace ui::theme

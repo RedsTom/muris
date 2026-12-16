@@ -3,6 +3,8 @@
 #include "../app/app_state.hpp"
 #include "lvgl.h"
 
+#include <functional>
+
 namespace ui {
 
 /**
@@ -10,7 +12,7 @@ namespace ui {
  */
 class SettingsAdvancedTab {
 public:
-    SettingsAdvancedTab(lv_obj_t* parent, app::AppState& state);
+    SettingsAdvancedTab(lv_obj_t* parent, app::AppState& state, std::function<void()> on_settings_imported = {});
     ~SettingsAdvancedTab();
 
     SettingsAdvancedTab(const SettingsAdvancedTab&) = delete;
@@ -24,6 +26,7 @@ private:
     void show_backup_result(const char* text, lv_color_t color);
 
     app::AppState& state_;
+    std::function<void()> on_settings_imported_;
 
     lv_obj_t* root_ = nullptr;
     lv_obj_t* lbl_backup_result_ = nullptr;

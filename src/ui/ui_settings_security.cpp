@@ -1,31 +1,35 @@
 #include "ui_settings_security.hpp"
 
+#include "ui_settings_helpers.hpp"
+
 #include "../app/i18n.hpp"
 #include "assets/ui_fonts.h"
 #include "ui_theme.hpp"
 
+#include <cctype>
+
 namespace ui {
+namespace {
+
+bool is_valid_pin_format(const std::string& pin) {
+    if (pin.size() < 4 || pin.size() > 8) return false;
+    for (char ch : pin) {
+        if (!std::isdigit(static_cast<unsigned char>(ch))) return false;
+    }
+    return true;
+}
+
+} // namespace
 
 SettingsSecurityTab::SettingsSecurityTab(lv_obj_t* parent, app::AppState& state, DeviceDetailModal* modal)
     : state_(state), modal_(modal) {
-    root_ = lv_obj_create(parent);
-    lv_obj_set_size(root_, LV_PCT(100), LV_PCT(100));
-    lv_obj_set_style_bg_opa(root_, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(root_, 0, 0);
-    lv_obj_set_style_pad_all(root_, 28, 0);
-    lv_obj_set_style_pad_row(root_, 20, 0);
-    lv_obj_set_flex_flow(root_, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_flex_align(root_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
-    lv_obj_set_scrollbar_mode(root_, LV_SCROLLBAR_MODE_AUTO);
+    root_ = settings::make_page_root(parent, 28);
 
     build_pin_card();
 }
 
 void SettingsSecurityTab::build_pin_card() {
-    lv_obj_t* card = lv_obj_create(root_);
-    lv_obj_set_size(card, 980, 180);
-    theme::style_card(card);
-    lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
+    lv_obj_t* card = settings::make_card(root_, 12, settings::kCardWidth, 180);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
     theme::make_card_header(card, icons::kLock, i18n::kPinLockCard, theme::col_amber());
@@ -44,8 +48,9 @@ void SettingsSecurityTab::build_pin_card() {
         self->modal_->open_pin_prompt(
             icons::kLock, theme::col_amber(), i18n::kPinLockCard, i18n::kPinEnterNew,
             [self](const std::string& pin) {
-                if (pin.size() < 4) return false;
+                if (!is_valid_pin_format(pin)) return false; // shows error and retries
                 self->state_.set_settings_pin(pin);
+                if (!self->state_.verify_settings_pin(pin)) return false;
                 self->update_pin_ui();
                 return true;
             }
@@ -56,8 +61,21 @@ void SettingsSecurityTab::build_pin_card() {
     lv_obj_set_flex_grow(btn_pin_disable_, 1);
     lv_obj_add_event_cb(btn_pin_disable_, [](lv_event_t* e) {
         auto* self = static_cast<SettingsSecurityTab*>(lv_event_get_user_data(e));
-        self->state_.set_settings_pin("");
-        self->update_pin_ui();
+        if (!self->modal_) {
+            self->state_.set_settings_pin("");
+            self->update_pin_ui();
+            return;
+        }
+        // Require the current PIN before clearing it.
+        self->modal_->open_pin_prompt(
+            icons::kLock, theme::col_red(), i18n::kPinLockCard, i18n::kPinEnterSettings,
+            [self](const std::string& pin) {
+                if (!self->state_.verify_settings_pin(pin)) return false;
+                self->state_.set_settings_pin("");
+                self->update_pin_ui();
+                return true;
+            }
+        );
     }, LV_EVENT_CLICKED, this);
 
     update_pin_ui();

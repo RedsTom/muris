@@ -1,5 +1,7 @@
 #include "ui_settings_devices.hpp"
 
+#include "ui_settings_helpers.hpp"
+
 #include "../app/i18n.hpp"
 #include "assets/ui_fonts.h"
 #include "ui_keyboard.hpp"
@@ -143,14 +145,9 @@ void SettingsDevicesTab::update_indoor_btn_label() {
 void SettingsDevicesTab::open_indoor_sensor_modal() {
     if (!indoor_overlay_) {
         indoor_overlay_ = theme::make_backdrop(lv_screen_active());
-
-        lv_obj_t* dlg = lv_obj_create(indoor_overlay_);
-        theme::style_card(dlg);
-        lv_obj_set_size(dlg, 780, 520);
+        lv_obj_t* dlg = settings::make_dialog(indoor_overlay_, 780, 0, 24, 14);
+        lv_obj_set_height(dlg, 520);
         lv_obj_center(dlg);
-        lv_obj_set_style_pad_all(dlg, 24, 0);
-        lv_obj_set_flex_flow(dlg, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(dlg, 14, 0);
 
         lv_obj_t* top = theme::make_row(dlg, 40, LV_FLEX_ALIGN_SPACE_BETWEEN);
         // Top-align the header so the close button's top matches the title's top.
@@ -225,30 +222,25 @@ void SettingsDevicesTab::rebuild_filters() {
         }
         return false;
     };
-
-    struct FilterDef {
-        SettingsDeviceFilter filter;
-        const char* icon;
-        const char* label;
-        bool visible;
+    auto kind_visible = [&](SettingsDeviceFilter filter) {
+        switch (filter) {
+            case SettingsDeviceFilter::Lights:       return has_visible(state_.lights());
+            case SettingsDeviceFilter::Covers:       return has_visible(state_.covers());
+            case SettingsDeviceFilter::Locks:        return has_visible(state_.locks());
+            case SettingsDeviceFilter::Sensors:      return has_visible(state_.binary_sensors());
+            case SettingsDeviceFilter::Climates:     return has_visible(state_.climates());
+            case SettingsDeviceFilter::Alarms:       return has_visible(state_.alarms());
+            case SettingsDeviceFilter::Vacuums:      return has_visible(state_.vacuums());
+            case SettingsDeviceFilter::Temperatures: return has_visible(state_.temp_sensors());
+            case SettingsDeviceFilter::Humidity:     return has_visible(state_.humidity_sensors());
+            default: return false;
+        }
     };
 
-    const FilterDef defs[] = {
-        {SettingsDeviceFilter::All,          icons::kMenu,        i18n::kFilterAll,          true},
-        {SettingsDeviceFilter::Lights,       icons::kSun,         i18n::kFilterLights,       has_visible(state_.lights())},
-        {SettingsDeviceFilter::Covers,       icons::kArrowUp,     i18n::kFilterCovers,       has_visible(state_.covers())},
-        {SettingsDeviceFilter::Locks,        icons::kLock,        i18n::kFilterLocks,        has_visible(state_.locks())},
-        {SettingsDeviceFilter::Sensors,      icons::kEye,         i18n::kFilterSensors,      has_visible(state_.binary_sensors())},
-        {SettingsDeviceFilter::Climates,     icons::kThermometer, i18n::kFilterThermostats,  has_visible(state_.climates())},
-        {SettingsDeviceFilter::Alarms,       icons::kShield,      i18n::kFilterAlarms,       has_visible(state_.alarms())},
-        {SettingsDeviceFilter::Vacuums,      icons::kBolt,        i18n::kFilterVacuums,      has_visible(state_.vacuums())},
-        {SettingsDeviceFilter::Temperatures, icons::kThermometer, i18n::kFilterTemperatures, has_visible(state_.temp_sensors())},
-        {SettingsDeviceFilter::Humidity,     icons::kDroplet,     i18n::kFilterHumidity,     has_visible(state_.humidity_sensors())},
-    };
-
-    bool active_still_visible = false;
-    for (const auto& d : defs) {
-        if (d.filter == active_filter_ && d.visible) {
+    const auto& kinds = settings::device_kind_descs();
+    bool active_still_visible = (active_filter_ == SettingsDeviceFilter::All);
+    for (const auto& d : kinds) {
+        if (d.filter == active_filter_ && kind_visible(d.filter)) {
             active_still_visible = true;
             break;
         }
@@ -257,12 +249,9 @@ void SettingsDevicesTab::rebuild_filters() {
         active_filter_ = SettingsDeviceFilter::All;
     }
 
-    for (const auto& d : defs) {
-        if (!d.visible) continue;
-        lv_obj_t* pill = theme::make_icon_button(
-            filters_bar_, d.icon, d.label, 0, 40, theme::col_btn()
-        );
-        auto* ctx = theme::attach_ctx(pill, FilterCtx{this, d.filter});
+    auto add_pill = [&](SettingsDeviceFilter filter, const char* icon, const char* label) {
+        lv_obj_t* pill = theme::make_filter_pill(filters_bar_, icon, label);
+        auto* ctx = theme::attach_ctx(pill, FilterCtx{this, filter});
         lv_obj_add_event_cb(pill, [](lv_event_t* e) {
             auto* c = static_cast<FilterCtx*>(lv_event_get_user_data(e));
             SettingsDevicesTab* tab = c->tab;
@@ -273,16 +262,19 @@ void SettingsDevicesTab::rebuild_filters() {
             tab->pending_reset_scroll_ = true;
             tab->filter_rebuild_.schedule([tab] { tab->rebuild_list(tab->pending_reset_scroll_); });
         }, LV_EVENT_CLICKED, ctx);
-        filter_pills_.emplace_back(d.filter, pill);
+        filter_pills_.emplace_back(filter, pill);
+    };
+
+    add_pill(SettingsDeviceFilter::All, icons::kMenu, i18n::kFilterAll);
+    for (const auto& d : kinds) {
+        if (kind_visible(d.filter)) add_pill(d.filter, d.icon, d.label);
     }
     update_filter_styles();
 }
 
 void SettingsDevicesTab::update_filter_styles() {
     for (const auto& [filter, pill] : filter_pills_) {
-        const bool active = (filter == active_filter_);
-        lv_obj_set_style_bg_color(pill, active ? theme::col_btn_active() : theme::col_btn(), 0);
-        lv_obj_set_style_border_color(pill, active ? theme::col_primary() : theme::col_border(), 0);
+        theme::style_filter_pill(pill, filter == active_filter_);
     }
 }
 
@@ -358,32 +350,39 @@ void SettingsDevicesTab::rebuild_list(bool reset_scroll) {
         }, LV_EVENT_CLICKED, r_ctx);
     };
 
-    if (matches(SettingsDeviceFilter::Lights)) {
-        for (const auto& l : state_.lights())           add_item(l.entity_id, l.name, icons::kSun,         theme::col_amber());
-    }
-    if (matches(SettingsDeviceFilter::Covers)) {
-        for (const auto& c : state_.covers())           add_item(c.entity_id, c.name, icons::kArrowUp,     theme::col_primary());
-    }
-    if (matches(SettingsDeviceFilter::Locks)) {
-        for (const auto& k : state_.locks())            add_item(k.entity_id, k.name, icons::kLock,        theme::col_amber());
-    }
-    if (matches(SettingsDeviceFilter::Sensors)) {
-        for (const auto& b : state_.binary_sensors())   add_item(b.entity_id, b.name, icons::kEye,         theme::col_primary());
-    }
-    if (matches(SettingsDeviceFilter::Climates)) {
-        for (const auto& c : state_.climates())         add_item(c.entity_id, c.name, icons::kThermometer, theme::col_amber());
-    }
-    if (matches(SettingsDeviceFilter::Alarms)) {
-        for (const auto& a : state_.alarms())           add_item(a.entity_id, a.name, icons::kShield,      theme::col_red());
-    }
-    if (matches(SettingsDeviceFilter::Vacuums)) {
-        for (const auto& v : state_.vacuums())          add_item(v.entity_id, v.name, icons::kPower,       theme::col_green());
-    }
-    if (matches(SettingsDeviceFilter::Temperatures)) {
-        for (const auto& s : state_.temp_sensors())     add_item(s.entity_id, s.name, icons::kThermometer, theme::col_primary());
-    }
-    if (matches(SettingsDeviceFilter::Humidity)) {
-        for (const auto& h : state_.humidity_sensors()) add_item(h.entity_id, h.name, icons::kDroplet,     theme::col_primary());
+    for (const auto& kind : settings::device_kind_descs()) {
+        if (!matches(kind.filter)) continue;
+        switch (kind.filter) {
+            case SettingsDeviceFilter::Lights:
+                for (const auto& l : state_.lights()) add_item(l.entity_id, l.name, kind.icon, kind.color);
+                break;
+            case SettingsDeviceFilter::Covers:
+                for (const auto& c : state_.covers()) add_item(c.entity_id, c.name, kind.icon, kind.color);
+                break;
+            case SettingsDeviceFilter::Locks:
+                for (const auto& k : state_.locks()) add_item(k.entity_id, k.name, kind.icon, kind.color);
+                break;
+            case SettingsDeviceFilter::Sensors:
+                for (const auto& b : state_.binary_sensors()) add_item(b.entity_id, b.name, kind.icon, kind.color);
+                break;
+            case SettingsDeviceFilter::Climates:
+                for (const auto& c : state_.climates()) add_item(c.entity_id, c.name, kind.icon, kind.color);
+                break;
+            case SettingsDeviceFilter::Alarms:
+                for (const auto& a : state_.alarms()) add_item(a.entity_id, a.name, kind.icon, kind.color);
+                break;
+            case SettingsDeviceFilter::Vacuums:
+                for (const auto& v : state_.vacuums()) add_item(v.entity_id, v.name, kind.icon, kind.color);
+                break;
+            case SettingsDeviceFilter::Temperatures:
+                for (const auto& s : state_.temp_sensors()) add_item(s.entity_id, s.name, kind.icon, kind.color);
+                break;
+            case SettingsDeviceFilter::Humidity:
+                for (const auto& h : state_.humidity_sensors()) add_item(h.entity_id, h.name, kind.icon, kind.color);
+                break;
+            default:
+                break;
+        }
     }
 
     if (lv_obj_get_child_count(devices_list_) == 0) {
@@ -432,30 +431,14 @@ void SettingsDevicesTab::open_rename_modal(const std::string& entity_id, const s
     rename_entity_id_ = entity_id;
     if (!rename_overlay_) {
         rename_overlay_ = theme::make_backdrop(lv_screen_active());
-
-        lv_obj_t* dlg = lv_obj_create(rename_overlay_);
-        theme::style_card(dlg);
-        lv_obj_set_width(dlg, 580);
-        lv_obj_set_height(dlg, LV_SIZE_CONTENT);
-        lv_obj_align(dlg, LV_ALIGN_TOP_MID, 0, 80);
-        lv_obj_set_style_pad_all(dlg, 24, 0);
-        lv_obj_set_flex_flow(dlg, LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_style_pad_row(dlg, 14, 0);
+        lv_obj_t* dlg = settings::make_dialog(rename_overlay_, 580, 80, 24, 14);
 
         lv_obj_t* title = theme::make_card_header(dlg, icons::kSliders, i18n::kRenameTitle, theme::col_primary());
         lv_obj_set_width(title, LV_SIZE_CONTENT);
 
-        rename_ta_ = lv_textarea_create(dlg);
-        lv_obj_set_width(rename_ta_, LV_PCT(100));
-        lv_textarea_set_one_line(rename_ta_, true);
-        lv_textarea_set_max_length(rename_ta_, 48);
-        lv_obj_set_style_bg_color(rename_ta_, theme::col_surface_alt(), 0);
-        lv_obj_set_style_text_color(rename_ta_, theme::col_text(), 0);
-        lv_obj_set_style_text_font(rename_ta_, &font_inter_24, 0);
-        lv_obj_set_style_border_color(rename_ta_, theme::col_border(), 0);
+        rename_ta_ = settings::make_textfield(dlg, nullptr, false, &font_inter_24, 48);
 
-        lv_obj_t* row = theme::make_row(dlg, 48, LV_FLEX_ALIGN_START);
-        lv_obj_set_style_pad_column(row, 10, 0);
+        lv_obj_t* row = settings::make_dialog_actions(dlg, 48);
 
         lv_obj_t* btn_rst = theme::make_icon_button(row, icons::kRefresh, i18n::kDefault, 0, 46, theme::col_surface_alt());
         lv_obj_set_flex_grow(btn_rst, 1);

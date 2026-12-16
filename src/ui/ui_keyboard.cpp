@@ -36,6 +36,9 @@ lv_obj_t* create_styled_keyboard(lv_obj_t* parent, lv_coord_t height, bool float
     lv_obj_set_style_bg_color(kb, theme::col_bar(), 0);
     lv_obj_set_style_bg_color(kb, theme::col_btn(), LV_PART_ITEMS);
     lv_obj_set_style_text_color(kb, theme::col_text(), LV_PART_ITEMS);
+    // Single documented exception to ui::icons: LVGL's built-in keyboard map renders
+    // LV_SYMBOL_* glyphs, which only exist in the bundled Montserrat font.
+    lv_obj_set_style_text_font(kb, &lv_font_montserrat_16, LV_PART_ITEMS);
 #if !defined(MURIS_LANG_EN)
     lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_TEXT_LOWER, azerty_lower_map, azerty_ctrl);
     lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_TEXT_UPPER, azerty_upper_map, azerty_ctrl);

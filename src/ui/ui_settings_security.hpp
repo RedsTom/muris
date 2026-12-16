@@ -15,6 +15,9 @@ public:
 
     [[nodiscard]] lv_obj_t* root() const { return root_; }
 
+    /** @brief Re-sync PIN status widgets from AppState. */
+    void refresh() { update_pin_ui(); }
+
 private:
     void build_pin_card();
     void update_pin_ui();

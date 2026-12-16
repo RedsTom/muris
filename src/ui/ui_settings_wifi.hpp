@@ -23,8 +23,11 @@ public:
     void hide_keyboard();
     void request_auto_scan();
 
+    /** @brief Re-sync saved rows and connection card from AppState (e.g. after backup import). */
+    void refresh();
+
 private:
-    void on_scan_result(const std::vector<platform::WifiNetwork>& networks, const std::string& status);
+    void on_scan_result(bool failed, const std::vector<platform::WifiNetwork>& networks, const std::string& message);
     void note_scan_signal(const std::vector<platform::WifiNetwork>& networks);
     void apply_link_signal(int signal_percent);
     void build_saved_section(lv_obj_t* parent);
@@ -35,6 +38,9 @@ private:
     void rebuild_connected_card();
     void set_conn_status(int status);
     void open_wifi_connect_modal(const std::string& ssid, bool ssid_locked, const std::string& preset_password);
+    void build_wifi_modal();
+    void close_wifi_modal();
+    void set_modal_error(const char* text);
     void set_status(const char* text, lv_color_t color);
     void show_keyboard_for(lv_obj_t* ta);
 
@@ -52,6 +58,13 @@ private:
     lv_obj_t* lbl_status_ = nullptr;
     lv_obj_t* wifi_list_ = nullptr;
     lv_obj_t* keyboard_ = nullptr;
+
+    lv_obj_t* wifi_modal_overlay_ = nullptr;
+    lv_obj_t* wifi_modal_title_ = nullptr;
+    lv_obj_t* wifi_modal_ta_ssid_ = nullptr;
+    lv_obj_t* wifi_modal_ta_pass_ = nullptr;
+    lv_obj_t* wifi_modal_lbl_error_ = nullptr;
+
     Deferred saved_rebuild_;
     enum ConnStatus { ConnIdle = 0, ConnConnecting, ConnConnected, ConnFailed };
     int conn_status_ = ConnIdle;
