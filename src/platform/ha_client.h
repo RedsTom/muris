@@ -114,6 +114,7 @@ public:
     using EnergyDayStatsCallback = std::function<void(int day_offset, const std::vector<HaEnergyDayStat>& stats)>;
     using HistoryCallback = std::function<void(const std::string& entity_id, const std::vector<HaHistoryPoint>& points)>;
     using ErrorCallback   = std::function<void(int request_id, const std::string& detail)>;
+    using ServiceResultCallback = std::function<void(int request_id, const std::string& entity_id, bool ok, const std::string& detail)>;
 
     /**
      * @brief Grouped callback set. Optional members may stay empty.
@@ -127,6 +128,7 @@ public:
         EnergyDayStatsCallback on_energy_stats;
         HistoryCallback on_history;
         ErrorCallback on_error;
+        ServiceResultCallback on_service_result;
     };
 
     virtual ~IHaClient() = default;

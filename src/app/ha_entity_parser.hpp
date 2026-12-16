@@ -81,6 +81,16 @@ bool upsert_lock(
 );
 
 /** @brief Upsert a relevant binary_sensor (door/window/motion/safety); returns {inserted, matched}. */
+/** @brief Upsert a scene or script entity; returns true if a new entity was inserted. */
+bool upsert_action(
+    std::vector<ActionEntity>& actions,
+    const ha::HaEntityUpdate& update,
+    const cJSON* attrs,
+    const std::string& domain,
+    const std::string& friendly,
+    const std::string& area
+);
+
 std::pair<bool, bool> upsert_binary_sensor(
     std::vector<BinarySensorEntity>& sensors,
     const ha::HaEntityUpdate& update,

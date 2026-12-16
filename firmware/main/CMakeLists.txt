@@ -5,6 +5,8 @@ set(APP_SRCS
     "../../src/app/energy_manager.cpp"
     "../../src/app/entity_labels.cpp"
     "../../src/app/ha_entity_parser.cpp"
+    "../../src/app/home_layout.cpp"
+    "../../src/app/ota_manager.cpp"
     "../../src/app/ha_ws_protocol.cpp"
     "../../src/app/loading_status.cpp"
     "../../src/app/settings_store.cpp"
@@ -27,6 +29,7 @@ set(UI_SRCS
     "../../src/ui/ui_settings_advanced.cpp"
     "../../src/ui/ui_settings_devices.cpp"
     "../../src/ui/ui_settings_display.cpp"
+    "../../src/ui/ui_settings_personalization.cpp"
     "../../src/ui/ui_settings_general.cpp"
     "../../src/ui/ui_settings_security.cpp"
     "../../src/ui/ui_settings_wifi.cpp"
@@ -36,8 +39,8 @@ set(UI_SRCS
 )
 
 set(ASSET_SRCS
-    "../../src/ui/assets/font_feather_22.c"
-    "../../src/ui/assets/font_feather_44.c"
+    "../../src/ui/assets/font_lucide_22.c"
+    "../../src/ui/assets/font_lucide_44.c"
     "../../src/ui/assets/font_outfit_18.c"
     "../../src/ui/assets/font_outfit_24.c"
     "../../src/ui/assets/font_outfit_32.c"
@@ -53,6 +56,7 @@ set(FW_SRCS
     "settings_store_nvs.cpp"
     "wifi_manager_esp.cpp"
     "ha_client_esp.cpp"
+    "ota_esp.cpp"
 )
 
 set(FW_C_SRCS
@@ -71,6 +75,10 @@ idf_component_register(
         esp_lcd
         esp_netif
         esp_wifi
+        app_update
+        esp_http_client
+        mbedtls
+        esp_app_format
         lwip
         nvs_flash
         spiffs
@@ -150,6 +158,12 @@ else()
     message(STATUS "Muris: .env HA credential baking disabled (-DMURIS_DISABLE_ENV_BAKE=ON); configure HA in Settings")
 endif()
 
+if(DEFINED ENV{MURIS_OTA_MANIFEST_URL})
+    set(MURIS_OTA_MANIFEST_URL "$ENV{MURIS_OTA_MANIFEST_URL}")
+else()
+    set(MURIS_OTA_MANIFEST_URL "")
+endif()
+
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/muris_build_env.h"
 "#pragma once\n"
 "#define MURIS_ENV_HA_LOCKED ${MURIS_ENV_HA_LOCKED}\n"
@@ -158,4 +172,5 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/muris_build_env.h"
 "#define MURIS_ENV_HA_WEATHER_ENTITY \"${MURIS_ENV_HA_WEATHER_ENTITY}\"\n"
 "#define MURIS_ENV_HA_ENERGY_ELEC \"${MURIS_ENV_HA_ENERGY_ELEC}\"\n"
 "#define MURIS_ENV_HA_ENERGY_WATER \"${MURIS_ENV_HA_ENERGY_WATER}\"\n"
+"#define MURIS_OTA_MANIFEST_URL \"${MURIS_OTA_MANIFEST_URL}\"\n"
 )

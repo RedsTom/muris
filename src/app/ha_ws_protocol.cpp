@@ -309,8 +309,9 @@ bool HaWsProtocol::send_call_service(
 ) {
     if (state_.load() != HaConnState::Connected) return false;
 
+    const int id = next_id_.fetch_add(1);
     JsonPtr msg(cJSON_CreateObject());
-    cJSON_AddNumberToObject(msg.get(), "id", next_id_.fetch_add(1));
+    cJSON_AddNumberToObject(msg.get(), "id", id);
     cJSON_AddStringToObject(msg.get(), "type", "call_service");
     cJSON_AddStringToObject(msg.get(), "domain", domain.c_str());
     cJSON_AddStringToObject(msg.get(), "service", service.c_str());
@@ -325,7 +326,9 @@ bool HaWsProtocol::send_call_service(
         if (!sdata) return false;
         cJSON_AddItemToObject(msg.get(), "service_data", sdata);
     }
-    return send_json_obj(msg.get());
+    if (!send_json_obj(msg.get())) return false;
+    track(id, ReqKind::ServiceCall, entity_id);
+    return true;
 }
 
 void HaWsProtocol::handle_message(std::string&& json_str_in) {
@@ -406,6 +409,9 @@ void HaWsProtocol::handle_result(cJSON* root) {
             return;
         case ReqKind::Subscribe:
             return;
+        case ReqKind::ServiceCall:
+            if (callbacks_.on_service_result) callbacks_.on_service_result(msg_id, req.context, true, {});
+            return;
         case ReqKind::Areas:
         case ReqKind::Devices:
         case ReqKind::Entities:
@@ -484,6 +490,9 @@ void HaWsProtocol::handle_failed_result(int msg_id, const std::string& detail) {
             break;
         case ReqKind::History:
             if (callbacks_.on_history) callbacks_.on_history(req.context, {});
+            break;
+        case ReqKind::ServiceCall:
+            if (callbacks_.on_service_result) callbacks_.on_service_result(msg_id, req.context, false, detail);
             break;
         case ReqKind::ForecastDaily:
         case ReqKind::ForecastHourly:

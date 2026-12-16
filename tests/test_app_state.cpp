@@ -59,8 +59,12 @@ TEST_CASE(app_state_backup_export_import) {
     state.set_ambiance_mode(1);
     state.set_indoor_temp_entity("sensor.living_temp");
 
+    state.set_settings_pin("4321");
+    state.set_ha_config("http://ha", "secret-token", "");
     const std::string exported = state.export_settings_json();
     CHECK(exported.find("Home") != std::string::npos);
+    CHECK(exported.find("secret-token") == std::string::npos);
+    CHECK(exported.find("pin_hash") == std::string::npos || exported.find("\"pin_hash\":\"\"") != std::string::npos);
 
     CHECK(state.export_settings_backup() == AppState::BackupResult::Ok);
     {
@@ -68,7 +72,9 @@ TEST_CASE(app_state_backup_export_import) {
         CHECK(in.is_open());
         std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         CHECK(content.find("\"wifi_ssid\"") != std::string::npos);
+        CHECK(content.find("secret-token") == std::string::npos);
     }
+    state.set_ha_config("http://ha", "new-token", "");
 
     // Mutate settings after export.
     state.set_wifi_credentials("Other", "xyz");
@@ -88,6 +94,8 @@ TEST_CASE(app_state_backup_export_import) {
     CHECK(state.is_devices_list_dirty());
     CHECK(state.is_values_dirty());
     CHECK_EQ(store.stored.wifi_ssid, std::string("Home"));
+    CHECK_EQ(state.ha_token(), std::string("new-token"));
+    CHECK(state.verify_settings_pin("4321"));
 
     // Invalid backup is rejected and does not modify current settings.
     write_file(kBackupPath, "not json");
@@ -191,9 +199,20 @@ TEST_CASE(app_state_settings_persist_and_queries) {
     CHECK(state.has_settings_pin());
     CHECK(state.verify_settings_pin("1234"));
     CHECK(!state.verify_settings_pin("0000"));
-    CHECK_EQ(store.stored.settings_pin, std::string("1234"));
-    state.set_settings_pin("");
+    CHECK(store.stored.settings_pin.empty());
+    CHECK(!store.stored.pin_hash.empty());
+    CHECK(!store.stored.pin_salt.empty());
+    // Changing or clearing the PIN requires the current PIN.
+    state.set_settings_pin("5678", "0000");
+    CHECK(state.verify_settings_pin("1234"));
+    state.set_settings_pin("5678", "1234");
+    CHECK(state.verify_settings_pin("5678"));
+    CHECK(!state.verify_settings_pin("1234"));
+    state.set_settings_pin("", "0000");
+    CHECK(state.has_settings_pin());
+    state.set_settings_pin("", "5678");
     CHECK(!state.has_settings_pin());
+    CHECK(store.stored.pin_hash.empty());
 
     // consume_dirty returns pending flags and clears them.
     state.set_entity_hidden("light.kitchen", true);

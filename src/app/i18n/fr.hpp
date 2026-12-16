@@ -345,4 +345,67 @@ I18N_STR kBackupImportFail      = "Échec de l'import";
 I18N_STR kBackupImportInvalid   = "Fichier de sauvegarde invalide";
 I18N_STR kWifiIpFmt             = "IP locale : %s";
 
+/* Themes & personalization */
+I18N_STR kPersonalizationCard   = "Personnalisation";
+I18N_STR kPersonalizationHint   = "Theme, widgets de l'accueil et barre de navigation";
+I18N_STR kPersonalizationBtn    = "Configurer";
+I18N_STR kBack                  = "Retour";
+I18N_STR kThemeCard             = "Apparence";
+I18N_STR kThemeDark              = "Sombre";
+I18N_STR kThemeLight             = "Clair";
+I18N_STR kHomeWidgetsCard       = "Widgets de l'ecran d'accueil";
+I18N_STR kWidgetAdd             = "Ajouter un widget";
+I18N_STR kWidgetEmptyHome       = "Personnaliser l'accueil";
+I18N_STR kWidgetReset           = "Reinitialiser l'accueil";
+I18N_STR kWidgetClock           = "Horloge";
+I18N_STR kWidgetWeather         = "Meteo";
+I18N_STR kWidgetScenes          = "Scenes rapides";
+I18N_STR kWidgetLights          = "Lumieres favorites";
+I18N_STR kWidgetSensors         = "Capteurs";
+I18N_STR kWidgetEnergy          = "Energie";
+I18N_STR kWidgetAlerts          = "Alertes";
+I18N_STR kWidgetNone            = "Tous les widgets sont deja ajoutes";
+I18N_STR kWidgetNoneSelected    = "Aucun widget";
+I18N_STR kWidgetConfigTitle     = "Configurer %s";
+I18N_STR kWidgetNoItems         = "Aucun element disponible";
+I18N_STR kWidgetAlertsCritical = "Alertes";
+I18N_STR kWidgetOpenings       = "Ouvertures";
+I18N_STR kWidgetLowBatteries   = "Batteries faibles";
+I18N_STR kNavBarCard            = "Barre de navigation";
+I18N_STR kNavAlwaysVisible      = "Toujours affiche";
+I18N_STR kNavResetBar           = "Reinitialiser la barre";
+I18N_STR kHiddenTabsTitle       = "Onglets masques";
+I18N_STR kHiddenTabsEmpty       = "Tous les onglets sont affiches";
+I18N_STR kHiddenTabsCustomize   = "Personnaliser";
+I18N_STR kFilterScenes          = "Scenes";
+I18N_STR kSecScenes             = "Scenes & scripts";
+I18N_STR kScriptRunning         = "En cours";
+I18N_STR kSceneUnavailable      = "Indisponible";
+
+/* Alerts, history & offline */
+I18N_STR kAlertOpenings         = "%d ouvert(s)";
+I18N_STR kAlertHazards          = "%d alerte(s)";
+I18N_STR kAlertMoreFmt          = "+%d";
+I18N_STR kAlertsTitle           = "Alertes";
+I18N_STR kHistoryLoading        = "Chargement de l'historique...";
+I18N_STR kOfflineTitle          = "Hors ligne";
+I18N_STR kOfflineCached         = "Dernieres valeurs connues";
+I18N_STR kOfflineNoCache        = "Aucune donnee en cache";
+I18N_STR kOfflineReconnecting   = "Reconnexion a Home Assistant...";
+I18N_STR kOfflineRetry          = "Reessayer";
+I18N_STR kActionSent            = "Commande envoyee";
+I18N_STR kActionFailed          = "Echec de la commande";
+
+/* Firmware update */
+I18N_STR kUpdateCard            = "Mise a jour du firmware";
+I18N_STR kUpdateCheck           = "Verifier";
+I18N_STR kUpdateInstall         = "Installer";
+I18N_STR kUpdateCurrentFmt      = "Version actuelle : %s";
+I18N_STR kUpdateAvailableFmt    = "Version %s disponible";
+I18N_STR kUpdateUpToDate        = "Le firmware est a jour";
+I18N_STR kUpdateChecking        = "Verification des mises a jour...";
+I18N_STR kUpdateDownloadingFmt  = "Telechargement : %d%%";
+I18N_STR kUpdateFailed          = "Echec de la mise a jour";
+I18N_STR kUpdateRestarting      = "Redemarrage...";
+
 } // namespace i18n

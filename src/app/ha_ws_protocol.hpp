@@ -83,7 +83,8 @@ private:
         EnergyHourly,
         EnergyDaily,
         History,
-        Subscribe
+        Subscribe,
+        ServiceCall
     };
 
     struct PendingRequest {

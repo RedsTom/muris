@@ -5,7 +5,9 @@
 #include "device_commands.hpp"
 #include "domain_types.hpp"
 #include "energy_manager.hpp"
+#include "home_layout.hpp"
 #include "i18n.hpp"
+#include "ota_manager.hpp"
 #include "loading_status.hpp"
 #include "settings_store.hpp"
 #include "weather_manager.hpp"
@@ -34,6 +36,15 @@ public:
     using LoadingStatus = app::LoadingStatus;
 
     /** @brief Dirty flags returned by consume_dirty() so the UI applies one consistent refresh. */
+    /** @brief One-shot UI feedback emitted after a service call succeeds or fails. */
+    struct CommandFeedback {
+        std::string entity_id;
+        std::string name;
+        std::string detail;
+        bool ok = true;
+        uint32_t seq = 0;
+    };
+
     struct DirtyFlags {
         bool structure = false;
         bool devices_list = false;
@@ -73,6 +84,8 @@ public:
     void on_request_error(int request_id, const std::string& detail);
     void on_entity_history(const std::string& entity_id, const std::vector<ha::HaHistoryPoint>& points);
     void request_sensor_history(const std::string& entity_id);
+    void request_sensor_histories(const std::vector<std::string>& entity_ids);
+    void on_service_result(const std::string& entity_id, bool ok, const std::string& detail);
 
     /* Optimistic device commands (rolled back when the service call cannot be sent) */
     void toggle_light(const std::string& entity_id);
@@ -90,6 +103,8 @@ public:
     void send_vacuum_command(const std::string& entity_id, const std::string& service);
     void clean_vacuum_rooms(const std::string& entity_id, const std::vector<std::string>& room_ids);
     void send_lock_command(const std::string& entity_id, bool lock);
+    void run_scene(const std::string& entity_id);
+    void run_script(const std::string& entity_id);
 
     /* User preferences */
     [[nodiscard]] bool is_ha_hidden(const std::string& entity_id) const;
@@ -114,10 +129,30 @@ public:
     [[nodiscard]] int sleep_timeout_sec() const { return settings_.sleep_timeout_sec; }
     void set_sleep_timeout_sec(int seconds);
 
-    [[nodiscard]] bool has_settings_pin() const { return !settings_.settings_pin.empty(); }
-    [[nodiscard]] bool verify_settings_pin(const std::string& pin) const { return pin == settings_.settings_pin; }
+    [[nodiscard]] bool has_settings_pin() const { return !settings_.pin_hash.empty() || !settings_.settings_pin.empty(); }
+    [[nodiscard]] bool verify_settings_pin(const std::string& pin) const;
     /** @brief Set or clear (empty string) the 4..8 digit PIN. Invalid values are ignored. */
-    void set_settings_pin(const std::string& pin);
+    void set_settings_pin(const std::string& pin, const std::string& current_pin = {});
+
+    [[nodiscard]] bool light_theme() const { return settings_.ui_theme != 0; }
+    void set_light_theme(bool light);
+
+    [[nodiscard]] uint32_t bottom_nav_hidden_mask() const { return settings_.bottom_nav_hidden_mask; }
+    void set_bottom_nav_hidden_mask(uint32_t mask);
+    void set_bottom_nav_page_hidden(uint32_t bit, bool hidden);
+
+    [[nodiscard]] HomeLayout home_layout() const { return parse_home_layout(settings_.home_layout_json); }
+    void set_home_layout(const HomeLayout& layout);
+
+    [[nodiscard]] const std::string& ota_manifest_url() const { return settings_.ota_manifest_url; }
+    void set_ota_manifest_url(const std::string& url);
+    void set_ota_platform(IOtaPlatform* platform) { ota_.set_platform(platform); }
+    void set_firmware_version(const std::string& version) { firmware_version_ = version; }
+    [[nodiscard]] const std::string& firmware_version() const { return firmware_version_; }
+    bool ota_check();
+    bool ota_install();
+    [[nodiscard]] const OtaManager& ota() const { return ota_; }
+    [[nodiscard]] OtaManager& ota() { return ota_; }
 
     [[nodiscard]] const std::string& ha_url() const { return settings_.ha_url; }
     [[nodiscard]] const std::string& ha_token() const { return settings_.ha_token; }
@@ -155,6 +190,10 @@ public:
     [[nodiscard]] int active_light_count() const;
     [[nodiscard]] int open_binary_sensor_count() const;
     [[nodiscard]] int alert_binary_sensor_count() const;
+    [[nodiscard]] AlertSummary alerts_summary() const;
+    [[nodiscard]] std::vector<CommandFeedback> take_feedback();
+    [[nodiscard]] uint64_t last_sync_epoch() const { return last_sync_epoch_; }
+    [[nodiscard]] bool using_cached_data() const;
     [[nodiscard]] std::string area_name(const std::string& area_id) const;
 
     [[nodiscard]] ha::HaConnState conn_state() const { return conn_state_; }
@@ -187,11 +226,14 @@ public:
     [[nodiscard]] const std::vector<ClimateEntity>& climates() const { return climates_; }
     [[nodiscard]] const std::vector<AlarmEntity>& alarms() const { return alarms_; }
     [[nodiscard]] const std::vector<VacuumEntity>& vacuums() const { return vacuums_; }
+    [[nodiscard]] const std::vector<ActionEntity>& actions() const { return actions_; }
+    [[nodiscard]] const ActionEntity* find_action(const std::string& entity_id) const;
     [[nodiscard]] const std::vector<LockEntity>& locks() const { return locks_; }
     [[nodiscard]] const std::vector<BinarySensorEntity>& binary_sensors() const { return binary_sensors_; }
     [[nodiscard]] const std::vector<TempSensorEntity>& temp_sensors() const { return temp_sensors_; }
     [[nodiscard]] const std::vector<TempSensorEntity>& humidity_sensors() const { return humidity_sensors_; }
     [[nodiscard]] const SensorHistory& sensor_history() const { return history_; }
+    [[nodiscard]] const SensorHistory* history_for(const std::string& entity_id) const;
     [[nodiscard]] const WeatherEntity& weather() const { return weather_mgr_.state(); }
     [[nodiscard]] const EnergyState& energy() const { return energy_mgr_.state(); }
 
@@ -248,6 +290,7 @@ private:
         const std::string& data_json
     );
     void apply_settings(const PersistedSettings& loaded);
+    [[nodiscard]] std::string entity_display_name(const std::string& entity_id) const;
     void refresh_entity_names();
     void persist_settings();
     void load_device_cache();
@@ -271,13 +314,24 @@ private:
     std::vector<ClimateEntity> climates_;
     std::vector<AlarmEntity> alarms_;
     std::vector<VacuumEntity> vacuums_;
+    std::vector<ActionEntity> actions_;
     std::vector<LockEntity> locks_;
     std::vector<BinarySensorEntity> binary_sensors_;
     std::vector<TempSensorEntity> temp_sensors_;
     std::vector<TempSensorEntity> humidity_sensors_;
     SensorHistory history_;
+    std::unordered_map<std::string, SensorHistory> history_cache_;
+    std::unordered_set<std::string> history_inflight_;
+    std::unordered_set<std::string> unavailable_entities_;
+    std::vector<CommandFeedback> feedback_;
+    uint32_t feedback_seq_ = 0;
+    uint64_t last_sync_epoch_ = 0;
+    uint32_t next_reconnect_ms_ = 0;
+    uint32_t reconnect_backoff_ms_ = 2000;
 
     WeatherManager weather_mgr_;
+    OtaManager ota_;
+    std::string firmware_version_ = "dev";
     EnergyManager energy_mgr_;
 
     SettingsStore default_store_;

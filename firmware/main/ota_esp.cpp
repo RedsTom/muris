@@ -1,0 +1,233 @@
+#include "ota_esp.hpp"
+
+#include "esp_app_desc.h"
+#include "esp_http_client.h"
+#include "esp_log.h"
+#include "esp_ota_ops.h"
+#include "esp_system.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "psa/crypto.h"
+
+#include <cstring>
+#include <memory>
+
+namespace fw {
+
+namespace {
+
+constexpr const char* kTag = "muris_ota";
+constexpr size_t kMaxManifestBytes = 16384;
+
+struct InstallJob {
+    EspOtaPlatform* platform;
+    std::string url;
+    std::string sha256;
+};
+
+void set_error(EspOtaPlatform* platform, const std::string& msg) {
+    // Small helper exposed through a friend-free pattern: stored on error_ via a local mutex.
+    (void)platform;
+    (void)msg;
+}
+
+} // namespace
+
+std::string EspOtaPlatform::running_version() {
+    const esp_app_desc_t* desc = esp_app_get_description();
+    return desc ? std::string(desc->version) : std::string("unknown");
+}
+
+std::string EspOtaPlatform::install_error() const {
+    std::lock_guard<std::mutex> lock(error_mutex_);
+    return error_;
+}
+
+void EspOtaPlatform::reboot() {
+    esp_restart();
+}
+
+bool EspOtaPlatform::fetch_manifest(const std::string& url, std::string& body, std::string& error) {
+    esp_http_client_config_t cfg = {};
+    cfg.url = url.c_str();
+    cfg.method = HTTP_METHOD_GET;
+    cfg.timeout_ms = 15000;
+    cfg.buffer_size = 2048;
+    cfg.buffer_size_tx = 1024;
+    esp_http_client_handle_t client = esp_http_client_init(&cfg);
+    if (!client) {
+        error = "http init failed";
+        return false;
+    }
+    esp_err_t err = esp_http_client_open(client, 0);
+    if (err != ESP_OK) {
+        error = esp_err_to_name(err);
+        esp_http_client_cleanup(client);
+        return false;
+    }
+    esp_http_client_fetch_headers(client);
+    const int status = esp_http_client_get_status_code(client);
+    if (status < 200 || status >= 300) {
+        error = "http " + std::to_string(status);
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        return false;
+    }
+    body.clear();
+    char buf[1024];
+    while (body.size() < kMaxManifestBytes) {
+        const int n = esp_http_client_read(client, buf, sizeof(buf));
+        if (n <= 0) break;
+        body.append(buf, static_cast<size_t>(n));
+    }
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+    if (body.empty()) {
+        error = "empty manifest";
+        return false;
+    }
+    return true;
+}
+
+bool EspOtaPlatform::start_install(const std::string& url, const std::string& sha256, std::string& error) {
+    if (running_.exchange(true)) {
+        error = "already running";
+        return false;
+    }
+    done_.store(false);
+    ok_.store(false);
+    progress_.store(0);
+    {
+        std::lock_guard<std::mutex> lock(error_mutex_);
+        error_.clear();
+    }
+    auto* job = new InstallJob{this, url, sha256};
+    if (xTaskCreate(&EspOtaPlatform::install_task, "muris_ota", 8192, job, 3, nullptr) != pdPASS) {
+        delete job;
+        running_.store(false);
+        error = "task create failed";
+        return false;
+    }
+    return true;
+}
+
+void EspOtaPlatform::install_task(void* arg) {
+    std::unique_ptr<InstallJob> job(static_cast<InstallJob*>(arg));
+    EspOtaPlatform* self = job->platform;
+    auto fail = [&](const std::string& msg) {
+        std::lock_guard<std::mutex> lock(self->error_mutex_);
+        self->error_ = msg;
+        ESP_LOGE(kTag, "OTA failed: %s", msg.c_str());
+        self->ok_.store(false);
+        self->done_.store(true);
+        self->running_.store(false);
+    };
+
+    const esp_partition_t* part = esp_ota_get_next_update_partition(nullptr);
+    if (!part) {
+        fail("no update partition");
+        return;
+    }
+
+    esp_http_client_config_t cfg = {};
+    cfg.url = job->url.c_str();
+    cfg.method = HTTP_METHOD_GET;
+    cfg.timeout_ms = 30000;
+    cfg.buffer_size = 4096;
+    cfg.buffer_size_tx = 1024;
+    esp_http_client_handle_t client = esp_http_client_init(&cfg);
+    if (!client) {
+        fail("http init failed");
+        return;
+    }
+    if (esp_http_client_open(client, 0) != ESP_OK) {
+        esp_http_client_cleanup(client);
+        fail("http open failed");
+        return;
+    }
+    const int content_len = esp_http_client_fetch_headers(client);
+    const int status = esp_http_client_get_status_code(client);
+    if (status < 200 || status >= 300) {
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        fail("http " + std::to_string(status));
+        return;
+    }
+
+    esp_ota_handle_t ota = 0;
+    esp_err_t err = esp_ota_begin(part, content_len > 0 ? static_cast<size_t>(content_len) : OTA_WITH_SEQUENTIAL_WRITES, &ota);
+    if (err != ESP_OK) {
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        fail(std::string("ota_begin: ") + esp_err_to_name(err));
+        return;
+    }
+
+    psa_hash_operation_t sha = PSA_HASH_OPERATION_INIT;
+    psa_hash_setup(&sha, PSA_ALG_SHA_256);
+
+    size_t total = 0;
+    char buf[4096];
+    bool read_error = false;
+    while (true) {
+        const int n = esp_http_client_read(client, buf, sizeof(buf));
+        if (n < 0) { read_error = true; break; }
+        if (n == 0) break;
+        psa_hash_update(&sha, reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(n));
+        err = esp_ota_write(ota, buf, static_cast<size_t>(n));
+        if (err != ESP_OK) {
+            psa_hash_abort(&sha);
+            esp_ota_abort(ota);
+            esp_http_client_close(client);
+            esp_http_client_cleanup(client);
+            fail(std::string("ota_write: ") + esp_err_to_name(err));
+            return;
+        }
+        total += static_cast<size_t>(n);
+        if (content_len > 0) {
+            self->progress_.store(static_cast<int>((total * 100) / static_cast<size_t>(content_len)));
+        }
+    }
+    esp_http_client_close(client);
+    esp_http_client_cleanup(client);
+    if (read_error || total == 0) {
+        psa_hash_abort(&sha);
+        esp_ota_abort(ota);
+        fail("download incomplete");
+        return;
+    }
+
+    unsigned char digest[32];
+    size_t digest_len = 0;
+    if (psa_hash_finish(&sha, digest, sizeof(digest), &digest_len) != PSA_SUCCESS ||
+        digest_len != sizeof(digest)) {
+        esp_ota_abort(ota);
+        fail("sha256 finish failed");
+        return;
+    }
+    char hex[65];
+    for (int i = 0; i < 32; ++i) snprintf(hex + i * 2, 3, "%02x", digest[i]);
+    hex[64] = '\0';
+    if (job->sha256.size() != 64 || strncasecmp(hex, job->sha256.c_str(), 64) != 0) {
+        esp_ota_abort(ota);
+        fail("sha256 mismatch");
+        return;
+    }
+
+    err = esp_ota_end(ota);
+    if (err != ESP_OK) {
+        fail(std::string("ota_end: ") + esp_err_to_name(err));
+        return;
+    }
+    err = esp_ota_set_boot_partition(part);
+    if (err != ESP_OK) {
+        fail(std::string("set_boot: ") + esp_err_to_name(err));
+        return;
+    }
+    self->progress_.store(100);
+    self->ok_.store(true);
+    self->done_.store(true);
+    self->running_.store(false);
+}
+
+} // namespace fw

@@ -44,7 +44,8 @@ bool is_supported_domain(const std::string& entity_id) {
     const std::string domain = entity_id.substr(0, dot == std::string::npos ? entity_id.size() : dot);
     return domain == "light" || domain == "switch" || domain == "cover" || domain == "lock" ||
            domain == "binary_sensor" || domain == "climate" || domain == "alarm_control_panel" ||
-           domain == "vacuum" || domain == "sensor" || domain == "weather" || domain == "sun";
+           domain == "vacuum" || domain == "sensor" || domain == "weather" || domain == "sun" ||
+           domain == "scene" || domain == "script";
 }
 
 const std::vector<const char*>& kept_attribute_keys() {
@@ -53,7 +54,7 @@ const std::vector<const char*>& kept_attribute_keys() {
         "min_color_temp_kelvin", "max_color_temp_kelvin", "min_mireds", "max_mireds", "rgb_color",
         "current_position", "current_temperature", "temperature", "min_temp", "max_temp",
         "preset_mode", "hvac_modes", "preset_modes", "battery_level", "device_class",
-        "unit_of_measurement",
+        "unit_of_measurement", "last_triggered",
     };
     return keys;
 }
@@ -276,6 +277,41 @@ bool upsert_lock(
         return false;
     }
     locks.push_back(LockEntity{update.entity_id, friendly, area, update.state});
+    return true;
+}
+
+bool upsert_action(
+    std::vector<ActionEntity>& actions,
+    const ha::HaEntityUpdate& update,
+    const cJSON* attrs,
+    const std::string& domain,
+    const std::string& friendly,
+    const std::string& area
+) {
+    const bool is_script = (domain == "script");
+    const bool available = (update.state != "unavailable" && update.state != "unknown");
+    const bool running = is_script && update.state == "on";
+    const std::string triggered = util::json_str(attrs, "last_triggered");
+    if (update_if_exists(actions, update.entity_id, [&](ActionEntity& a) {
+            a.name = friendly;
+            a.area_id = area;
+            a.is_script = is_script;
+            a.available = available;
+            a.running = running;
+            if (!triggered.empty()) a.last_triggered = triggered;
+            else if (!is_script && available) a.last_triggered = update.state;
+        })) {
+        return false;
+    }
+    ActionEntity a;
+    a.entity_id = update.entity_id;
+    a.name = friendly;
+    a.area_id = area;
+    a.is_script = is_script;
+    a.available = available;
+    a.running = running;
+    a.last_triggered = triggered.empty() && !is_script && available ? update.state : triggered;
+    actions.push_back(std::move(a));
     return true;
 }
 

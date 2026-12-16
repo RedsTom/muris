@@ -87,6 +87,30 @@ struct VacuumEntity {
 };
 
 /** @brief Smart lock entity state (lock.*). */
+/** @brief Scene or script quick action (scene.* / script.*). */
+struct ActionEntity {
+    std::string entity_id;
+    std::string name;
+    std::string area_id = kUnassignedAreaId;
+    bool is_script = false;
+    bool available = true;
+    bool running = false;     ///< script state == "on"
+    std::string last_triggered; ///< scene activation timestamp
+};
+
+/** @brief Compact alert counts shown in the status bar and home widgets. */
+struct AlertSummary {
+    int openings = 0;
+    int hazards = 0;
+    int triggered_alarms = 0;
+    int jammed_locks = 0;
+    int low_batteries = 0;
+    int unavailable = 0;
+    [[nodiscard]] int total() const {
+        return openings + hazards + triggered_alarms + jammed_locks + low_batteries + unavailable;
+    }
+};
+
 struct LockEntity {
     std::string entity_id;
     std::string name;
@@ -117,6 +141,7 @@ struct SensorHistory {
     float min_val = 0.0f;
     float max_val = 0.0f;
     float avg_val = 0.0f;
+    int64_t fetched_at = 0; ///< Unix time of the last successful fetch
 };
 
 /** @brief Classification for environmental sensor cards. */

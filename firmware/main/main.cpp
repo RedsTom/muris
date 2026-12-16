@@ -17,6 +17,7 @@
 #include "backlight_esp.hpp"
 #include "display_bsp.hpp"
 #include "ha_client_esp.hpp"
+#include "ota_esp.hpp"
 #include "muris_build_env.h"
 #include "settings_store_nvs.hpp"
 #include "wifi_manager_esp.hpp"
@@ -32,6 +33,7 @@ struct RuntimeContext {
     app::FileDeviceCacheStore cache_store{"/cache/devices.json"};
     fw::EspWifiManager wifi_mgr;
     fw::EspHaClient ha_client;
+    fw::EspOtaPlatform ota_platform;
     std::unique_ptr<app::AppState> app_state;
     std::unique_ptr<ui::UiDashboard> dashboard;
 };
@@ -127,6 +129,13 @@ extern "C" void app_main(void) {
     ctx->app_state = std::make_unique<app::AppState>(
         ctx->ha_client, &ctx->settings_store, &ctx->cache_store);
     ctx->app_state->set_settings_backup_path("/cache/settings_backup.json");
+    ctx->app_state->set_firmware_version(fw::EspOtaPlatform::running_version());
+    ctx->app_state->set_ota_platform(&ctx->ota_platform);
+#ifdef MURIS_OTA_MANIFEST_URL
+    if (ctx->app_state->ota_manifest_url().empty() && MURIS_OTA_MANIFEST_URL[0] != 0) {
+        ctx->app_state->set_ota_manifest_url(MURIS_OTA_MANIFEST_URL);
+    }
+#endif
 
     // Optional build-time .env Home Assistant credentials. Baking is opt-in
     // (CMake option MURIS_BAKE_ENV=ON) because it embeds the token in the firmware.

@@ -345,4 +345,67 @@ I18N_STR kBackupImportFail      = "Import failed";
 I18N_STR kBackupImportInvalid   = "Invalid backup file";
 I18N_STR kWifiIpFmt             = "Local IP: %s";
 
+/* Themes & personalization */
+I18N_STR kPersonalizationCard   = "Personalization";
+I18N_STR kPersonalizationHint   = "Theme, home widgets and navigation bar";
+I18N_STR kPersonalizationBtn    = "Configure";
+I18N_STR kBack                  = "Back";
+I18N_STR kThemeCard             = "Appearance";
+I18N_STR kThemeDark              = "Dark";
+I18N_STR kThemeLight             = "Light";
+I18N_STR kHomeWidgetsCard       = "Home screen widgets";
+I18N_STR kWidgetAdd             = "Add a widget";
+I18N_STR kWidgetEmptyHome       = "Customize home";
+I18N_STR kWidgetReset           = "Reset home";
+I18N_STR kWidgetClock           = "Clock";
+I18N_STR kWidgetWeather         = "Weather";
+I18N_STR kWidgetScenes          = "Quick scenes";
+I18N_STR kWidgetLights          = "Favorite lights";
+I18N_STR kWidgetSensors         = "Sensors";
+I18N_STR kWidgetEnergy          = "Energy";
+I18N_STR kWidgetAlerts          = "Alerts";
+I18N_STR kWidgetNone            = "All widgets are already added";
+I18N_STR kWidgetNoneSelected    = "No widget";
+I18N_STR kWidgetConfigTitle     = "Configure %s";
+I18N_STR kWidgetNoItems         = "No items available";
+I18N_STR kWidgetAlertsCritical = "Alerts";
+I18N_STR kWidgetOpenings       = "Openings";
+I18N_STR kWidgetLowBatteries   = "Low batteries";
+I18N_STR kNavBarCard            = "Navigation bar";
+I18N_STR kNavAlwaysVisible      = "Always visible";
+I18N_STR kNavResetBar           = "Reset navigation bar";
+I18N_STR kHiddenTabsTitle       = "Hidden tabs";
+I18N_STR kHiddenTabsEmpty       = "All tabs are shown";
+I18N_STR kHiddenTabsCustomize   = "Customize";
+I18N_STR kFilterScenes          = "Scenes";
+I18N_STR kSecScenes             = "Scenes & scripts";
+I18N_STR kScriptRunning         = "Running";
+I18N_STR kSceneUnavailable      = "Unavailable";
+
+/* Alerts, history & offline */
+I18N_STR kAlertOpenings         = "%d open";
+I18N_STR kAlertHazards          = "%d alert(s)";
+I18N_STR kAlertMoreFmt          = "+%d";
+I18N_STR kAlertsTitle           = "Alerts";
+I18N_STR kHistoryLoading        = "Loading history...";
+I18N_STR kOfflineTitle          = "Offline";
+I18N_STR kOfflineCached         = "Last known values";
+I18N_STR kOfflineNoCache        = "No cached data";
+I18N_STR kOfflineReconnecting   = "Reconnecting to Home Assistant...";
+I18N_STR kOfflineRetry          = "Retry";
+I18N_STR kActionSent            = "Command sent";
+I18N_STR kActionFailed          = "Command failed";
+
+/* Firmware update */
+I18N_STR kUpdateCard            = "Firmware update";
+I18N_STR kUpdateCheck           = "Check";
+I18N_STR kUpdateInstall         = "Install";
+I18N_STR kUpdateCurrentFmt      = "Current version: %s";
+I18N_STR kUpdateAvailableFmt    = "Version %s available";
+I18N_STR kUpdateUpToDate        = "Firmware is up to date";
+I18N_STR kUpdateChecking        = "Checking for updates...";
+I18N_STR kUpdateDownloadingFmt  = "Downloading: %d%%";
+I18N_STR kUpdateFailed          = "Update failed";
+I18N_STR kUpdateRestarting      = "Restarting...";
+
 } // namespace i18n

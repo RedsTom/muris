@@ -36,12 +36,18 @@ PersistedSettings deserialize_settings_json(const std::string& json_text) {
         out.sleep_timeout_sec = std::max(0, slp->valueint);
     }
     out.settings_pin = util::json_str(root.get(), "settings_pin");
+    out.pin_salt = util::json_str(root.get(), "pin_salt");
+    out.pin_hash = util::json_str(root.get(), "pin_hash");
     out.ha_url = util::json_str(root.get(), "ha_url");
     out.ha_token = util::json_str(root.get(), "ha_token");
     out.ha_weather_entity = util::json_str(root.get(), "ha_weather_entity");
     out.wifi_ssid = util::json_str(root.get(), "wifi_ssid");
     out.wifi_password = util::json_str(root.get(), "wifi_password");
     out.indoor_temp_entity = util::json_str(root.get(), "indoor_temp_entity");
+    out.ui_theme = static_cast<int>(util::json_num(root.get(), "ui_theme", 0.0)) != 0 ? 1 : 0;
+    out.bottom_nav_hidden_mask = static_cast<uint32_t>(util::json_num(root.get(), "bottom_nav_hidden_mask", 0.0));
+    out.home_layout_json = util::json_str(root.get(), "home_layout_json");
+    out.ota_manifest_url = util::json_str(root.get(), "ota_manifest_url");
 
     if (cJSON* wps = cJSON_GetObjectItemCaseSensitive(root.get(), "wifi_profiles"); cJSON_IsArray(wps)) {
         cJSON* it = nullptr;
@@ -80,9 +86,9 @@ bool deserialize_settings_json_strict(const std::string& json_text, PersistedSet
 
     static constexpr const char* kKnownKeys[] = {
         "ambiance_mode", "brightness", "night_mode_enabled", "night_brightness",
-        "sleep_timeout_sec", "settings_pin", "ha_url", "ha_token", "ha_weather_entity",
+        "sleep_timeout_sec", "settings_pin", "pin_salt", "pin_hash", "ha_url", "ha_token", "ha_weather_entity",
         "wifi_ssid", "wifi_password", "wifi_profiles", "indoor_temp_entity",
-        "hidden_entities", "custom_names",
+        "hidden_entities", "custom_names", "ui_theme", "bottom_nav_hidden_mask", "home_layout_json", "ota_manifest_url",
     };
     bool has_known_key = false;
     for (const char* key : kKnownKeys) {
@@ -96,20 +102,26 @@ bool deserialize_settings_json_strict(const std::string& json_text, PersistedSet
     return true;
 }
 
-std::string serialize_settings_json(const PersistedSettings& settings) {
+std::string serialize_settings_json(const PersistedSettings& settings, bool include_secrets) {
     util::JsonPtr root(cJSON_CreateObject());
     cJSON_AddNumberToObject(root.get(), "ambiance_mode", std::clamp(settings.ambiance_mode, 0, 2));
     cJSON_AddNumberToObject(root.get(), "brightness", std::clamp(settings.brightness, 10, 100));
     cJSON_AddBoolToObject(root.get(), "night_mode_enabled", settings.night_mode_enabled);
     cJSON_AddNumberToObject(root.get(), "night_brightness", std::clamp(settings.night_brightness, 10, 80));
     cJSON_AddNumberToObject(root.get(), "sleep_timeout_sec", std::max(0, settings.sleep_timeout_sec));
-    cJSON_AddStringToObject(root.get(), "settings_pin", settings.settings_pin.c_str());
+    cJSON_AddStringToObject(root.get(), "settings_pin", include_secrets ? settings.settings_pin.c_str() : "");
+    cJSON_AddStringToObject(root.get(), "pin_salt", include_secrets ? settings.pin_salt.c_str() : "");
+    cJSON_AddStringToObject(root.get(), "pin_hash", include_secrets ? settings.pin_hash.c_str() : "");
     cJSON_AddStringToObject(root.get(), "ha_url", settings.ha_url.c_str());
-    cJSON_AddStringToObject(root.get(), "ha_token", settings.ha_token.c_str());
+    cJSON_AddStringToObject(root.get(), "ha_token", include_secrets ? settings.ha_token.c_str() : "");
     cJSON_AddStringToObject(root.get(), "ha_weather_entity", settings.ha_weather_entity.c_str());
     cJSON_AddStringToObject(root.get(), "wifi_ssid", settings.wifi_ssid.c_str());
     cJSON_AddStringToObject(root.get(), "wifi_password", settings.wifi_password.c_str());
     cJSON_AddStringToObject(root.get(), "indoor_temp_entity", settings.indoor_temp_entity.c_str());
+    cJSON_AddNumberToObject(root.get(), "ui_theme", settings.ui_theme ? 1 : 0);
+    cJSON_AddNumberToObject(root.get(), "bottom_nav_hidden_mask", static_cast<double>(settings.bottom_nav_hidden_mask));
+    cJSON_AddStringToObject(root.get(), "home_layout_json", settings.home_layout_json.c_str());
+    cJSON_AddStringToObject(root.get(), "ota_manifest_url", settings.ota_manifest_url.c_str());
     cJSON* wps = cJSON_CreateArray();
     for (const auto& p : settings.wifi_profiles) {
         if (p.ssid.empty()) continue;
@@ -192,7 +204,7 @@ bool SettingsStore::save(const PersistedSettings& settings) const {
 }
 
 bool write_settings_backup(const std::string& path, const PersistedSettings& settings) {
-    const std::string json = serialize_settings_json(settings);
+    const std::string json = serialize_settings_json(settings, false);
     if (json.empty()) return false;
     std::FILE* f = std::fopen(path.c_str(), "wb");
     if (!f) return false;

@@ -21,7 +21,9 @@ struct PersistedSettings {
     bool night_mode_enabled = false; ///< Auto-dim brightness between 22:00 and 07:00
     int night_brightness = 20;    ///< 10..80% brightness during night mode
     int sleep_timeout_sec = 0;    ///< 0 = Disabled, 30, 60, 300
-    std::string settings_pin;     ///< Empty = unlocked, 4..8 digits = PIN-protected settings
+    std::string settings_pin;     ///< Legacy plaintext PIN (migrated to salt/hash on save)
+    std::string pin_salt;         ///< Hex salt for the settings PIN
+    std::string pin_hash;         ///< Derived PIN hash (empty = no PIN)
     std::string ha_url;           ///< Optional Home Assistant WebSocket URL override
     std::string ha_token;         ///< Optional Home Assistant access token override
     std::string ha_weather_entity;///< Optional weather.* entity override
@@ -31,6 +33,10 @@ struct PersistedSettings {
     std::string indoor_temp_entity;
     std::unordered_set<std::string> hidden_entities;
     std::unordered_map<std::string, std::string> custom_names;
+    int ui_theme = 0;             ///< 0 = dark, 1 = light
+    uint32_t bottom_nav_hidden_mask = 0; ///< Hidden bottom tabs bitmask (Settings hidden by default)
+    std::string home_layout_json; ///< Persisted home widget layout JSON (empty = defaults)
+    std::string ota_manifest_url; ///< Release manifest URL checked for firmware OTA
 };
 
 /**
@@ -58,7 +64,7 @@ public:
 [[nodiscard]] bool deserialize_settings_json_strict(const std::string& json_text, PersistedSettings& out);
 
 /** @brief Serialize PersistedSettings to a JSON string (returns empty string on failure). */
-[[nodiscard]] std::string serialize_settings_json(const PersistedSettings& settings);
+[[nodiscard]] std::string serialize_settings_json(const PersistedSettings& settings, bool include_secrets = true);
 
 /** @brief Outcome of reading a settings backup file. */
 enum class SettingsBackupRead {
