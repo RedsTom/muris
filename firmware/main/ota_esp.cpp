@@ -149,19 +149,24 @@ bool EspOtaPlatform::start_manifest_fetch(const std::string& url, std::string& e
 }
 
 void EspOtaPlatform::manifest_task(void* arg) {
-    std::unique_ptr<ManifestJob> job(static_cast<ManifestJob*>(arg));
-    EspOtaPlatform* self = job->platform;
-    std::string body;
-    std::string error;
-    const bool ok = http_get(job->url, 15000, body, error);
     {
-        std::lock_guard<std::mutex> lock(self->check_mutex_);
-        self->check_body_ = std::move(body);
-        self->check_error_ = std::move(error);
+        std::unique_ptr<ManifestJob> job(static_cast<ManifestJob*>(arg));
+        EspOtaPlatform* self = job->platform;
+        std::string body;
+        std::string error;
+        const bool ok = http_get(job->url, 15000, body, error);
+        {
+            std::lock_guard<std::mutex> lock(self->check_mutex_);
+            self->check_body_ = std::move(body);
+            self->check_error_ = std::move(error);
+        }
+        self->check_ok_.store(ok);
+        self->check_done_.store(true);
+        self->check_running_.store(false);
     }
-    self->check_ok_.store(ok);
-    self->check_done_.store(true);
-    self->check_running_.store(false);
+    // A task function must not return: with CONFIG_FREERTOS_TASK_FUNCTION_WRAPPER
+    // disabled (default), returning jumps to RA=0 and faults.
+    vTaskDelete(nullptr);
 }
 
 std::string EspOtaPlatform::manifest_fetch_body() const {
@@ -197,6 +202,7 @@ bool EspOtaPlatform::start_install(const std::string& url, const std::string& sh
 }
 
 void EspOtaPlatform::install_task(void* arg) {
+    auto run = [arg]() {
     std::unique_ptr<InstallJob> job(static_cast<InstallJob*>(arg));
     EspOtaPlatform* self = job->platform;
     auto fail = [&](const std::string& msg) {
@@ -310,6 +316,11 @@ void EspOtaPlatform::install_task(void* arg) {
     self->ok_.store(true);
     self->done_.store(true);
     self->running_.store(false);
+    };
+    run();
+    // A task function must not return: with CONFIG_FREERTOS_TASK_FUNCTION_WRAPPER
+    // disabled (default), returning jumps to RA=0 and faults.
+    vTaskDelete(nullptr);
 }
 
 } // namespace fw
