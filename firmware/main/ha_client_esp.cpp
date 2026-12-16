@@ -1,6 +1,7 @@
 #include "ha_client_esp.hpp"
 
 #include <algorithm>
+#include "app/i18n.hpp"
 #include "esp_log.h"
 
 namespace fw {
@@ -12,6 +13,8 @@ constexpr size_t kMaxRxMessageBytes = 3 * 1024 * 1024;
 
 EspHaClient::EspHaClient()
     : protocol_([this](const std::string& json) { return send_text(json); }) {
+    // The lifecycle task runs for the whole process lifetime (RuntimeContext is
+    // static and never destroyed), so it is intentionally not joined in the destructor.
     xTaskCreatePinnedToCore(
         &EspHaClient::lifecycle_task_entry,
         "ha_ws_lifecycle",
@@ -32,25 +35,9 @@ void EspHaClient::set_default_credentials(const std::string& ws_url, const std::
     if (token_.empty()) token_ = token;
 }
 
-void EspHaClient::set_callbacks(
-    StateCallback on_state,
-    ConnCallback on_conn,
-    RegistryCallback on_registry,
-    ForecastCallback on_forecast,
-    EnergyPrefsCallback on_energy_prefs,
-    EnergyDayStatsCallback on_energy_stats,
-    CalendarEventsCallback on_calendar_events,
-    HistoryCallback on_history) {
-    on_conn_ = on_conn;
-    protocol_.set_callbacks(
-        std::move(on_state),
-        std::move(on_conn),
-        std::move(on_registry),
-        std::move(on_forecast),
-        std::move(on_energy_prefs),
-        std::move(on_energy_stats),
-        std::move(on_calendar_events),
-        std::move(on_history));
+void EspHaClient::set_callbacks(Callbacks callbacks) {
+    on_conn_ = callbacks.on_conn;
+    protocol_.set_callbacks(std::move(callbacks));
 }
 
 bool EspHaClient::connect(const std::string& ws_url, const std::string& token) {
@@ -84,7 +71,7 @@ bool EspHaClient::connect(const std::string& ws_url, const std::string& token) {
 
     protocol_.set_conn_state(ha::HaConnState::Connecting);
     if (on_conn_) {
-        on_conn_(ha::HaConnState::Connecting, "Connecting to Home Assistant...");
+        on_conn_(ha::HaConnState::Connecting, i18n::kConnConnecting);
     }
 
     if (lifecycle_task_) {
@@ -125,7 +112,7 @@ void EspHaClient::disconnect() {
 
     protocol_.set_conn_state(ha::HaConnState::Disconnected);
     if (on_conn_) {
-        on_conn_(ha::HaConnState::Disconnected, "Disconnected");
+        on_conn_(ha::HaConnState::Disconnected, i18n::kConnDisconnected);
     }
 
     if (lifecycle_task_) {
@@ -137,18 +124,18 @@ void EspHaClient::lifecycle_task_entry(void* arg) {
     static_cast<EspHaClient*>(arg)->lifecycle_loop();
 }
 
-void EspHaClient::destroy_client_locked() {
+void EspHaClient::destroy_client_locked(std::unique_lock<std::mutex>& lock) {
     if (!client_) {
         return;
     }
     esp_websocket_client_handle_t old_client = client_;
     client_ = nullptr;
 
-    // Release client_mutex_ while stopping/destroying so send_text() never deadlocks
-    client_mutex_.unlock();
+    // Release client_mutex_ while stopping/destroying so send_text() never deadlocks.
+    lock.unlock();
     esp_websocket_client_stop(old_client);
     esp_websocket_client_destroy(old_client);
-    client_mutex_.lock();
+    lock.lock();
 }
 
 void EspHaClient::lifecycle_loop() {
@@ -174,8 +161,8 @@ void EspHaClient::lifecycle_loop() {
 
             // Safely tear down any previous WebSocket client off the UI thread
             {
-                std::lock_guard<std::mutex> lock(client_mutex_);
-                destroy_client_locked();
+                std::unique_lock<std::mutex> lock(client_mutex_);
+                destroy_client_locked(lock);
             }
 
             if (!want_conn || url.empty()) {
@@ -206,7 +193,7 @@ void EspHaClient::lifecycle_loop() {
                 ESP_LOGE(kTag, "esp_websocket_client_init failed");
                 std::lock_guard<std::mutex> lock(rx_mutex_);
                 if (conn_gen_.load() == target_gen) {
-                    pending_conn_events_.push_back({ha::HaConnState::Error, "WS init failed"});
+                    pending_conn_events_.push_back({ha::HaConnState::Error, i18n::kHaWsInitError});
                 }
                 continue;
             }
@@ -221,7 +208,7 @@ void EspHaClient::lifecycle_loop() {
                 esp_websocket_client_destroy(new_client);
                 std::lock_guard<std::mutex> lock(rx_mutex_);
                 if (conn_gen_.load() == target_gen) {
-                    pending_conn_events_.push_back({ha::HaConnState::Error, "WS start failed"});
+                    pending_conn_events_.push_back({ha::HaConnState::Error, i18n::kHaWsStartError});
                 }
                 continue;
             }
@@ -263,9 +250,6 @@ bool EspHaClient::fetch_weather_forecast(const std::string& entity_id) {
 bool EspHaClient::fetch_energy_prefs() { return protocol_.send_fetch_energy_prefs(); }
 bool EspHaClient::fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids) {
     return protocol_.send_fetch_energy_day_stats(day_offset, stat_ids);
-}
-bool EspHaClient::fetch_calendar_events(const std::vector<std::string>& calendar_ids) {
-    return protocol_.send_fetch_calendar_events(calendar_ids);
 }
 bool EspHaClient::fetch_entity_history(const std::string& entity_id) {
     return protocol_.send_fetch_entity_history(entity_id);
@@ -311,7 +295,7 @@ void EspHaClient::handle_ws_event(uint32_t gen, int32_t event_id,
             std::lock_guard<std::mutex> lock(rx_mutex_);
             if (gen != conn_gen_.load()) break;
             rx_fragment_.clear();
-            pending_conn_events_.push_back({ha::HaConnState::Authenticating, "Authenticating..."});
+            pending_conn_events_.push_back({ha::HaConnState::Authenticating, i18n::kConnAuthenticating});
             break;
         }
         case WEBSOCKET_EVENT_DISCONNECTED: {
@@ -323,7 +307,7 @@ void EspHaClient::handle_ws_event(uint32_t gen, int32_t event_id,
             std::lock_guard<std::mutex> lock(rx_mutex_);
             if (gen != conn_gen_.load()) break;
             rx_fragment_.clear();
-            pending_conn_events_.push_back({ha::HaConnState::Disconnected, "Disconnected"});
+            pending_conn_events_.push_back({ha::HaConnState::Disconnected, i18n::kConnDisconnected});
             break;
         }
         case WEBSOCKET_EVENT_ERROR: {
@@ -339,7 +323,7 @@ void EspHaClient::handle_ws_event(uint32_t gen, int32_t event_id,
             }
             std::lock_guard<std::mutex> lock(rx_mutex_);
             if (gen != conn_gen_.load()) break;
-            pending_conn_events_.push_back({ha::HaConnState::Error, "WebSocket error"});
+            pending_conn_events_.push_back({ha::HaConnState::Error, i18n::kHaWsError});
             break;
         }
         case WEBSOCKET_EVENT_DATA: {

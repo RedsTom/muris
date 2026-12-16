@@ -23,15 +23,7 @@ public:
     // Pre-configure default credentials so reconnect() works even before first connect().
     void set_default_credentials(const std::string& ws_url, const std::string& token);
 
-    void set_callbacks(
-        StateCallback on_state,
-        ConnCallback on_conn,
-        RegistryCallback on_registry = nullptr,
-        ForecastCallback on_forecast = nullptr,
-        EnergyPrefsCallback on_energy_prefs = nullptr,
-        EnergyDayStatsCallback on_energy_stats = nullptr,
-        CalendarEventsCallback on_calendar_events = nullptr,
-        HistoryCallback on_history = nullptr) override;
+    void set_callbacks(Callbacks callbacks) override;
 
     bool connect(const std::string& ws_url, const std::string& token) override;
     bool reconnect() override;
@@ -43,7 +35,6 @@ public:
     bool fetch_weather_forecast(const std::string& entity_id) override;
     bool fetch_energy_prefs() override;
     bool fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids) override;
-    bool fetch_calendar_events(const std::vector<std::string>& calendar_ids) override;
     bool fetch_entity_history(const std::string& entity_id) override;
     bool subscribe_state_changed() override;
     bool call_service(const std::string& domain, const std::string& service,
@@ -61,7 +52,8 @@ private:
 
     static void lifecycle_task_entry(void* arg);
     void lifecycle_loop();
-    void destroy_client_locked();
+    // Releases client_mutex_ while stopping/destroying the websocket client.
+    void destroy_client_locked(std::unique_lock<std::mutex>& lock);
 
     static void ws_event_handler(void* handler_args, esp_event_base_t base,
                                  int32_t event_id, void* event_data);

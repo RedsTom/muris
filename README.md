@@ -66,9 +66,10 @@ Copy `.env.example` to `.env` and set your Home Assistant credentials:
 
 ```env
 HA_URL=ws://localhost:8123/api/websocket
-# or wss://my-ha.example.com/api/websocket (add HA_TLS_INSECURE=1 for self-signed certs)
+# or wss://my-ha.example.com/api/websocket (add HA_TLS_INSECURE=1 in .env for self-signed certs)
 HA_TOKEN=your_long_lived_access_token
 HA_WEATHER_ENTITY=weather.home
+# HA_TLS_INSECURE=1
 
 # Optional (auto-discovered from Home Assistant Energy if omitted)
 # HA_ENERGY_ELEC_ENTITY=sensor.grid_energy
@@ -123,11 +124,15 @@ Open `http://localhost:8123`, create a long-lived access token in your Home Assi
 
 > **Note:** `firmware/` currently contains the ESP-IDF skeleton and portable `HaWsProtocol` integration; MIPI-DSI (`JD9365`), touch (`GSL3680`), Wi-Fi (`esp_hosted`), and LEDC backlight drivers remain hardware stubs pending on-device bring-up.
 
+> **Secrets:** When the root `.env` contains `HA_URL` and `HA_TOKEN`, the firmware build uses them (the HA settings screen is then locked). These values are also stored in NVS (not encrypted). Use `-DMURIS_DISABLE_ENV_BAKE=ON` to skip the bake and configure Home Assistant from the Settings screen instead.
+
 ```bash
 cd firmware
 idf.py set-target esp32p4
-idf.py build                # French (default)
-# or: idf.py -DMURIS_LANG=en build
+idf.py build                # French (default), HA configured in Settings
+# or: idf.py -DMURIS_LANG_EN build
+# .env URL/token are baked automatically when present
+# optional: idf.py -DMURIS_DISABLE_ENV_BAKE=ON build   # configure HA from Settings instead
 ```
 
 ---

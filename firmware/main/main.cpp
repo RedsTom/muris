@@ -36,6 +36,7 @@ struct RuntimeContext {
     std::unique_ptr<ui::UiDashboard> dashboard;
 };
 
+#if MURIS_ENV_HA_LOCKED
 std::vector<std::string> split_csv(const char* raw) {
     std::vector<std::string> out;
     if (!raw || raw[0] == '\0') {
@@ -51,6 +52,7 @@ std::vector<std::string> split_csv(const char* raw) {
     }
     return out;
 }
+#endif
 
 void init_nvs() {
     esp_err_t err = nvs_flash_init();
@@ -120,36 +122,14 @@ extern "C" void app_main(void) {
         return;
     }
 
-    // Wire AppState (with SPIFFS device cache) and Home Assistant callbacks
+    // Wire AppState (with SPIFFS device cache). AppState registers itself as the
+    // Home Assistant client callback target in its constructor.
     ctx->app_state = std::make_unique<app::AppState>(
         ctx->ha_client, &ctx->settings_store, &ctx->cache_store);
     ctx->app_state->set_settings_backup_path("/cache/settings_backup.json");
 
-    ctx->ha_client.set_callbacks(
-        [ctx](const ha::HaEntityUpdate& u) { ctx->app_state->on_ha_entity(u); },
-        [ctx](ha::HaConnState s, const std::string& d) { ctx->app_state->on_ha_conn(s, d); },
-        [ctx](const std::vector<ha::HaAreaInfo>& areas,
-              const std::unordered_map<std::string, std::string>& e2a,
-              const std::unordered_set<std::string>& hidden) {
-            ctx->app_state->on_ha_registry(areas, e2a, hidden);
-        },
-        [ctx](const std::string& eid, bool hourly, const std::vector<ha::HaForecastEntry>& entries) {
-            ctx->app_state->on_weather_forecast(eid, hourly, entries);
-        },
-        [ctx](const std::vector<ha::HaEnergyMeterDef>& meters) {
-            ctx->app_state->on_energy_prefs(meters);
-        },
-        [ctx](int day_offset, const std::vector<ha::HaEnergyDayStat>& stats) {
-            ctx->app_state->on_energy_stats(day_offset, stats);
-        },
-        [ctx](const std::vector<ha::HaCalendarEvent>& events) {
-            ctx->app_state->on_calendar_events(events);
-        },
-        [ctx](const std::string& eid, const std::vector<ha::HaHistoryPoint>& pts) {
-            ctx->app_state->on_entity_history(eid, pts);
-        });
-
-    // Apply build-time .env Home Assistant configuration if present
+    // Optional build-time .env Home Assistant credentials. Baking is opt-in
+    // (CMake option MURIS_BAKE_ENV=ON) because it embeds the token in the firmware.
 #if MURIS_ENV_HA_LOCKED
     ctx->app_state->set_ha_config_locked(true);
     ctx->ha_client.set_default_credentials(MURIS_ENV_HA_URL, MURIS_ENV_HA_TOKEN);
@@ -184,17 +164,19 @@ extern "C" void app_main(void) {
     });
 
     // Build the entire LVGL dashboard under LVGL port lock, render first frame, then turn backlight ON
-    if (lvgl_port_lock(0)) {
-        ctx->dashboard = std::make_unique<ui::UiDashboard>(
-            *ctx->app_state, ctx->wifi_mgr, ctx->backlight);
-
-        // Poll Wi-Fi & HA queues on the LVGL thread (15ms period, zero extra lock contention)
-        lv_timer_create(poll_timer_cb, 15, ctx);
-
-        // Force first frame layout & render before turning on backlight
-        lv_refr_now(ctx->display_bsp.display());
-        lvgl_port_unlock();
+    if (!lvgl_port_lock(0)) {
+        ESP_LOGE(kTag, "Fatal: LVGL port lock failed, UI not started");
+        return;
     }
+    ctx->dashboard = std::make_unique<ui::UiDashboard>(
+        *ctx->app_state, ctx->wifi_mgr, ctx->backlight);
+
+    // Poll Wi-Fi & HA queues on the LVGL thread (15ms period, zero extra lock contention)
+    lv_timer_create(poll_timer_cb, 15, ctx);
+
+    // Force first frame layout & render before turning on backlight
+    lv_refr_now(ctx->display_bsp.display());
+    lvgl_port_unlock();
 
     // Turn on backlight at saved brightness
     ctx->backlight.set_awake(true);

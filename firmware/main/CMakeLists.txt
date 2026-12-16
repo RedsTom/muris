@@ -1,9 +1,12 @@
 set(APP_SRCS
     "../../src/app/app_state.cpp"
     "../../src/app/device_cache.cpp"
+    "../../src/app/device_commands.cpp"
     "../../src/app/energy_manager.cpp"
+    "../../src/app/entity_labels.cpp"
     "../../src/app/ha_entity_parser.cpp"
     "../../src/app/ha_ws_protocol.cpp"
+    "../../src/app/loading_status.cpp"
     "../../src/app/settings_store.cpp"
     "../../src/app/weather_manager.cpp"
 )
@@ -93,51 +96,58 @@ set_source_files_properties(
     PROPERTIES COMPILE_OPTIONS "-std=gnu++17"
 )
 
-# Bake optional root .env Home Assistant credentials into a build-dir-only header
+# Bake root .env Home Assistant credentials into a build-dir-only header when present.
+# Disable with -DMURIS_DISABLE_ENV_BAKE=ON if the device must not embed HA_TOKEN.
+option(MURIS_DISABLE_ENV_BAKE "Do not bake .env HA credentials into firmware" OFF)
+
 set(MURIS_DOTENV_PATH "${CMAKE_CURRENT_LIST_DIR}/../../.env")
 set(MURIS_ENV_HA_URL "")
 set(MURIS_ENV_HA_TOKEN "")
 set(MURIS_ENV_HA_WEATHER_ENTITY "")
 set(MURIS_ENV_HA_ENERGY_ELEC "")
 set(MURIS_ENV_HA_ENERGY_WATER "")
-
-if(EXISTS "${MURIS_DOTENV_PATH}")
-    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MURIS_DOTENV_PATH}")
-    file(STRINGS "${MURIS_DOTENV_PATH}" MURIS_ENV_LINES ENCODING UTF-8)
-    foreach(line ${MURIS_ENV_LINES})
-        string(STRIP "${line}" trimmed)
-        if(trimmed STREQUAL "" OR trimmed MATCHES "^#")
-            continue()
-        endif()
-        if(trimmed MATCHES "^([A-Za-z0-9_]+)=(.*)$")
-            set(k "${CMAKE_MATCH_1}")
-            set(v "${CMAKE_MATCH_2}")
-            string(STRIP "${v}" v)
-            string(REGEX REPLACE "^\"(.*)\"$" "\\1" v "${v}")
-            string(REGEX REPLACE "^'(.*)'$" "\\1" v "${v}")
-            string(REPLACE "\\" "\\\\" v "${v}")
-            string(REPLACE "\"" "\\\"" v "${v}")
-            if(k STREQUAL "HA_URL")
-                set(MURIS_ENV_HA_URL "${v}")
-            elseif(k STREQUAL "HA_TOKEN")
-                set(MURIS_ENV_HA_TOKEN "${v}")
-            elseif(k STREQUAL "HA_WEATHER_ENTITY")
-                set(MURIS_ENV_HA_WEATHER_ENTITY "${v}")
-            elseif(k STREQUAL "HA_ENERGY_ELEC_ENTITY")
-                set(MURIS_ENV_HA_ENERGY_ELEC "${v}")
-            elseif(k STREQUAL "HA_ENERGY_WATER_ENTITY")
-                set(MURIS_ENV_HA_ENERGY_WATER "${v}")
-            endif()
-        endif()
-    endforeach()
-endif()
-
 set(MURIS_ENV_HA_LOCKED 0)
-if(NOT MURIS_ENV_HA_URL STREQUAL "" AND NOT MURIS_ENV_HA_TOKEN STREQUAL ""
-   AND NOT MURIS_ENV_HA_TOKEN STREQUAL "REMPLACER_PAR_VOTRE_TOKEN_LONGUE_DUREE"
-   AND NOT MURIS_ENV_HA_TOKEN STREQUAL "your_long_lived_access_token")
-    set(MURIS_ENV_HA_LOCKED 1)
-    message(STATUS "Muris: baking Home Assistant credentials from .env (HA config locked in Settings)")
+
+if(NOT MURIS_DISABLE_ENV_BAKE)
+    if(EXISTS "${MURIS_DOTENV_PATH}")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MURIS_DOTENV_PATH}")
+        file(STRINGS "${MURIS_DOTENV_PATH}" MURIS_ENV_LINES ENCODING UTF-8)
+        foreach(line ${MURIS_ENV_LINES})
+            string(STRIP "${line}" trimmed)
+            if(trimmed STREQUAL "" OR trimmed MATCHES "^#")
+                continue()
+            endif()
+            if(trimmed MATCHES "^([A-Za-z0-9_]+)=(.*)$")
+                set(k "${CMAKE_MATCH_1}")
+                set(v "${CMAKE_MATCH_2}")
+                string(STRIP "${v}" v)
+                string(REGEX REPLACE "^\"(.*)\"$" "\\1" v "${v}")
+                string(REGEX REPLACE "^'(.*)'$" "\\1" v "${v}")
+                string(REPLACE "\\" "\\\\" v "${v}")
+                string(REPLACE "\"" "\\\"" v "${v}")
+                if(k STREQUAL "HA_URL")
+                    set(MURIS_ENV_HA_URL "${v}")
+                elseif(k STREQUAL "HA_TOKEN")
+                    set(MURIS_ENV_HA_TOKEN "${v}")
+                elseif(k STREQUAL "HA_WEATHER_ENTITY")
+                    set(MURIS_ENV_HA_WEATHER_ENTITY "${v}")
+                elseif(k STREQUAL "HA_ENERGY_ELEC_ENTITY")
+                    set(MURIS_ENV_HA_ENERGY_ELEC "${v}")
+                elseif(k STREQUAL "HA_ENERGY_WATER_ENTITY")
+                    set(MURIS_ENV_HA_ENERGY_WATER "${v}")
+                endif()
+            endif()
+        endforeach()
+    endif()
+
+    if(NOT MURIS_ENV_HA_URL STREQUAL "" AND NOT MURIS_ENV_HA_TOKEN STREQUAL ""
+       AND NOT MURIS_ENV_HA_TOKEN STREQUAL "REMPLACER_PAR_VOTRE_TOKEN_LONGUE_DUREE"
+       AND NOT MURIS_ENV_HA_TOKEN STREQUAL "your_long_lived_access_token")
+        set(MURIS_ENV_HA_LOCKED 1)
+        message(WARNING "Muris: baking Home Assistant credentials from .env into firmware (secrets in flash, HA config locked in Settings)")
+    endif()
+else()
+    message(STATUS "Muris: .env HA credential baking disabled (-DMURIS_DISABLE_ENV_BAKE=ON); configure HA in Settings")
 endif()
 
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/muris_build_env.h"

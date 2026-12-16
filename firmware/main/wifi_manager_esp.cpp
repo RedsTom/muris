@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "app/i18n.hpp"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_sntp.h"
@@ -48,7 +49,7 @@ bool EspWifiManager::init_stack() {
     err = esp_wifi_init(&cfg);
     if (err != ESP_OK) {
         ESP_LOGE(kTag, "esp_wifi_init failed: %s", esp_err_to_name(err));
-        push_status(false, "Wi-Fi init error");
+        push_status(false, i18n::kWifiInitError);
         return false;
     }
 
@@ -116,25 +117,12 @@ void EspWifiManager::set_link_callback(LinkCallback cb) {
 
 bool EspWifiManager::start_scan() {
     if (!initialized_.load()) {
-        push_scan({}, "Wi-Fi initializing...");
+        push_scan(true, {}, i18n::kWifiInitializing);
         return false;
     }
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (has_pending_connect_) return false;
-    }
-    if (scan_in_progress_.exchange(true)) return false;
-
-    wifi_scan_config_t scan_cfg = {};
-    scan_cfg.show_hidden = false;
-    scan_cfg.scan_type = WIFI_SCAN_TYPE_ACTIVE;
-
-    esp_err_t err = esp_wifi_scan_start(&scan_cfg, false);
-    if (err != ESP_OK) {
-        scan_in_progress_.store(false);
-        ESP_LOGW(kTag, "esp_wifi_scan_start failed: %s", esp_err_to_name(err));
-        push_scan({}, "Scan failed");
-        return false;
+    if (scan_in_progress_.load() || pending_scan_.exchange(true)) return false;
+    if (control_task_) {
+        xTaskNotifyGive(control_task_);
     }
     return true;
 }
@@ -165,26 +153,42 @@ void EspWifiManager::control_task() {
     for (;;) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
         for (;;) {
-            // Never touch the radio while a scan is still running: wait for the
-            // WIFI_EVENT_SCAN_DONE handler to release scan_in_progress_ first.
-            if (scan_in_progress_.load()) {
-                esp_wifi_scan_stop();
-                while (scan_in_progress_.load()) {
-                    vTaskDelay(pdMS_TO_TICKS(25));
-                }
-            }
-
             std::string ssid;
             std::string pass;
+            bool do_connect = false;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
-                if (!has_pending_connect_) break;
-                ssid = pending_connect_ssid_;
-                pass = pending_connect_pass_;
-                has_pending_connect_ = false;
+                if (has_pending_connect_) {
+                    ssid = pending_connect_ssid_;
+                    pass = pending_connect_pass_;
+                    has_pending_connect_ = false;
+                    do_connect = true;
+                }
             }
-            if (!ssid.empty()) run_connect(ssid, pass);
+            if (do_connect) {
+                if (!ssid.empty()) run_connect(ssid, pass);
+                continue;
+            }
+            if (pending_scan_.exchange(false)) {
+                run_scan();
+                continue;
+            }
+            break;
         }
+    }
+}
+
+void EspWifiManager::run_scan() {
+    wifi_scan_config_t scan_cfg = {};
+    scan_cfg.show_hidden = false;
+    scan_cfg.scan_type = WIFI_SCAN_TYPE_ACTIVE;
+    scan_in_progress_.store(true);
+    // Blocks the control task until WIFI_EVENT_SCAN_DONE: radio operations stay serialized.
+    const esp_err_t err = esp_wifi_scan_start(&scan_cfg, true);
+    if (err != ESP_OK) {
+        scan_in_progress_.store(false);
+        ESP_LOGW(kTag, "esp_wifi_scan_start failed: %s", esp_err_to_name(err));
+        push_scan(true, {}, i18n::kWifiScanFailed);
     }
 }
 
@@ -211,14 +215,14 @@ void EspWifiManager::run_connect(const std::string& ssid, const std::string& pas
     esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg);
     if (err != ESP_OK) {
         ESP_LOGE(kTag, "esp_wifi_set_config failed: %s", esp_err_to_name(err));
-        push_status(false, "Wi-Fi config error");
+        push_status(false, i18n::kWifiConfigError);
         return;
     }
 
     err = esp_wifi_connect();
     if (err != ESP_OK) {
         ESP_LOGE(kTag, "esp_wifi_connect failed: %s", esp_err_to_name(err));
-        push_status(false, "Wi-Fi connect error");
+        push_status(false, i18n::kWifiConnectError);
         return;
     }
 
@@ -253,7 +257,7 @@ void EspWifiManager::poll() {
         if (on_status_) on_status_(s.connected, s.message);
     }
     for (const auto& sc : scans) {
-        if (on_scan_) on_scan_(sc.networks, sc.status);
+        if (on_scan_) on_scan_(sc.failed, sc.networks, sc.message);
     }
     if (!ip_ready.empty() && on_ip_ready_) on_ip_ready_(ip_ready);
     if (!local_ip.empty() && on_ip_) on_ip_(local_ip);
@@ -274,7 +278,7 @@ void EspWifiManager::handle_wifi_event(int32_t id, void*) {
         disconnect_seen_.store(true);
         if (auto_reconnect_.load()) {
             ESP_LOGW(kTag, "Wi-Fi disconnected, retrying...");
-            push_status(false, "Disconnected");
+            push_status(false, i18n::kWifiDisconnected);
             queue_signal(-1);
             esp_wifi_connect();
         }
@@ -318,9 +322,13 @@ void EspWifiManager::handle_wifi_event(int32_t id, void*) {
             std::sort(nets.begin(), nets.end(), [](const auto& a, const auto& b) {
                 return a.signal_percent > b.signal_percent;
             });
-            push_scan(std::move(nets), "OK");
+            char msg[96];
+            std::snprintf(msg, sizeof(msg),
+                          nets.size() > 1 ? i18n::kWifiScanManyFmt : i18n::kWifiScanOneFmt,
+                          nets.size());
+            push_scan(false, std::move(nets), msg);
         } else {
-            push_scan({}, "No networks");
+            push_scan(false, {}, i18n::kWifiScanEmpty);
         }
         scan_in_progress_.store(false);
         if (control_task_) xTaskNotifyGive(control_task_);
@@ -378,9 +386,9 @@ void EspWifiManager::push_status(bool connected, std::string message) {
     pending_status_.push_back({connected, std::move(message)});
 }
 
-void EspWifiManager::push_scan(std::vector<platform::WifiNetwork> networks, std::string status) {
+void EspWifiManager::push_scan(bool failed, std::vector<platform::WifiNetwork> networks, std::string message) {
     std::lock_guard<std::mutex> lock(mutex_);
-    pending_scans_.push_back({std::move(networks), std::move(status)});
+    pending_scans_.push_back({failed, std::move(networks), std::move(message)});
 }
 
 void EspWifiManager::queue_signal(int signal_percent) {

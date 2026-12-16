@@ -43,9 +43,10 @@ private:
     void start_sntp_once();
     void control_task();
     void run_connect(const std::string& ssid, const std::string& password);
+    void run_scan();
 
     void push_status(bool connected, std::string message);
-    void push_scan(std::vector<platform::WifiNetwork> networks, std::string status);
+    void push_scan(bool failed, std::vector<platform::WifiNetwork> networks, std::string message);
     void queue_signal(int signal_percent);
     void sample_link_quality();
 
@@ -53,6 +54,7 @@ private:
     std::atomic<bool> connected_{false};
     std::atomic<bool> sntp_started_{false};
     std::atomic<bool> scan_in_progress_{false};
+    std::atomic<bool> pending_scan_{false};
     std::atomic<bool> auto_reconnect_{false};
     std::atomic<bool> disconnect_seen_{false};
     TaskHandle_t control_task_ = nullptr;
@@ -69,8 +71,9 @@ private:
         std::string message;
     };
     struct ScanEvent {
+        bool failed = false;
         std::vector<platform::WifiNetwork> networks;
-        std::string status;
+        std::string message;
     };
     std::vector<StatusEvent> pending_status_;
     std::vector<ScanEvent> pending_scans_;
