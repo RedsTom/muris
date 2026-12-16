@@ -149,6 +149,7 @@ public:
     void set_ota_platform(IOtaPlatform* platform) { ota_.set_platform(platform); }
     void set_firmware_version(const std::string& version) { firmware_version_ = version; }
     [[nodiscard]] const std::string& firmware_version() const { return firmware_version_; }
+    /** @brief Start a firmware update check (non-blocking on hardware). */
     bool ota_check();
     bool ota_install();
     /** @brief Reboot the device (no-op when the platform has no reboot hook). */
@@ -334,6 +335,8 @@ private:
     WeatherManager weather_mgr_;
     OtaManager ota_;
     std::string firmware_version_ = "dev";
+    bool ota_auto_check_armed_ = false;
+    uint32_t ota_next_check_ms_ = 0;
     EnergyManager energy_mgr_;
 
     SettingsStore default_store_;

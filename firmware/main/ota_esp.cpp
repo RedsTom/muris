@@ -26,33 +26,16 @@ struct InstallJob {
     std::string sha256;
 };
 
-void set_error(EspOtaPlatform* platform, const std::string& msg) {
-    // Small helper exposed through a friend-free pattern: stored on error_ via a local mutex.
-    (void)platform;
-    (void)msg;
-}
+struct ManifestJob {
+    EspOtaPlatform* platform;
+    std::string url;
+};
 
-} // namespace
-
-std::string EspOtaPlatform::running_version() {
-    const esp_app_desc_t* desc = esp_app_get_description();
-    return desc ? std::string(desc->version) : std::string("unknown");
-}
-
-std::string EspOtaPlatform::install_error() const {
-    std::lock_guard<std::mutex> lock(error_mutex_);
-    return error_;
-}
-
-void EspOtaPlatform::reboot() {
-    esp_restart();
-}
-
-bool EspOtaPlatform::fetch_manifest(const std::string& url, std::string& body, std::string& error) {
+bool http_get(const std::string& url, int timeout_ms, std::string& body, std::string& error) {
     esp_http_client_config_t cfg = {};
     cfg.url = url.c_str();
     cfg.method = HTTP_METHOD_GET;
-    cfg.timeout_ms = 15000;
+    cfg.timeout_ms = timeout_ms;
     cfg.buffer_size = 2048;
     cfg.buffer_size_tx = 1024;
     cfg.crt_bundle_attach = esp_crt_bundle_attach;
@@ -90,6 +73,74 @@ bool EspOtaPlatform::fetch_manifest(const std::string& url, std::string& body, s
         return false;
     }
     return true;
+}
+
+} // namespace
+
+std::string EspOtaPlatform::running_version() {
+    const esp_app_desc_t* desc = esp_app_get_description();
+    return desc ? std::string(desc->version) : std::string("unknown");
+}
+
+std::string EspOtaPlatform::install_error() const {
+    std::lock_guard<std::mutex> lock(error_mutex_);
+    return error_;
+}
+
+void EspOtaPlatform::reboot() {
+    esp_restart();
+}
+
+bool EspOtaPlatform::fetch_manifest(const std::string& url, std::string& body, std::string& error) {
+    return http_get(url, 15000, body, error);
+}
+
+bool EspOtaPlatform::start_manifest_fetch(const std::string& url, std::string& error) {
+    if (check_running_.exchange(true)) {
+        error = "already running";
+        return false;
+    }
+    check_done_.store(false);
+    check_ok_.store(false);
+    {
+        std::lock_guard<std::mutex> lock(check_mutex_);
+        check_body_.clear();
+        check_error_.clear();
+    }
+    auto* job = new ManifestJob{this, url};
+    if (xTaskCreate(&EspOtaPlatform::manifest_task, "muris_ota_check", 8192, job, 3, nullptr) != pdPASS) {
+        delete job;
+        check_running_.store(false);
+        error = "task create failed";
+        return false;
+    }
+    return true;
+}
+
+void EspOtaPlatform::manifest_task(void* arg) {
+    std::unique_ptr<ManifestJob> job(static_cast<ManifestJob*>(arg));
+    EspOtaPlatform* self = job->platform;
+    std::string body;
+    std::string error;
+    const bool ok = http_get(job->url, 15000, body, error);
+    {
+        std::lock_guard<std::mutex> lock(self->check_mutex_);
+        self->check_body_ = std::move(body);
+        self->check_error_ = std::move(error);
+    }
+    self->check_ok_.store(ok);
+    self->check_done_.store(true);
+    self->check_running_.store(false);
+}
+
+std::string EspOtaPlatform::manifest_fetch_body() const {
+    std::lock_guard<std::mutex> lock(check_mutex_);
+    return check_body_;
+}
+
+std::string EspOtaPlatform::manifest_fetch_error() const {
+    std::lock_guard<std::mutex> lock(check_mutex_);
+    return check_error_;
 }
 
 bool EspOtaPlatform::start_install(const std::string& url, const std::string& sha256, std::string& error) {

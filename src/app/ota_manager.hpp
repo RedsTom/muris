@@ -44,6 +44,15 @@ public:
     virtual bool install_ok() const = 0;
     virtual std::string install_error() const = 0;
     virtual void reboot() = 0;
+
+    /** @brief True when start_manifest_fetch() runs in the background. */
+    virtual bool supports_async_manifest_fetch() const { return false; }
+    /** @brief Start a non-blocking manifest fetch (default: unsupported). */
+    virtual bool start_manifest_fetch(const std::string& /*url*/, std::string& /*error*/) { return false; }
+    virtual bool manifest_fetch_done() const { return false; }
+    virtual bool manifest_fetch_ok() const { return false; }
+    virtual std::string manifest_fetch_body() const { return {}; }
+    virtual std::string manifest_fetch_error() const { return {}; }
 };
 
 /** @brief Verifies the release manifest and drives firmware installation. */
@@ -61,6 +70,14 @@ public:
     /** @brief Fetch the manifest and decide whether an update is available. */
     bool check(const std::string& manifest_url, const std::string& current_version);
 
+    /**
+     * @brief Start a manifest check.
+     *
+     * Uses the platform background fetch when supported (hardware) so the UI
+     * thread never blocks on the network; falls back to check() otherwise.
+     */
+    bool begin_check(const std::string& manifest_url, const std::string& current_version);
+
     /** @brief Start installing the available release (background on real hardware). */
     bool install();
 
@@ -77,6 +94,8 @@ public:
     [[nodiscard]] const std::string& current_version() const { return current_version_; }
 
 private:
+    bool apply_manifest(const std::string& body);
+
     IOtaPlatform* platform_ = nullptr;
     OtaState state_ = OtaState::Idle;
     OtaManifest manifest_{};

@@ -407,6 +407,7 @@ I18N_STR kActionFailed          = "Command failed";
 I18N_STR kUpdateCard            = "Firmware update";
 I18N_STR kUpdateCheck           = "Check";
 I18N_STR kUpdateInstall         = "Install";
+I18N_STR kUpdateButton          = "Update";
 I18N_STR kUpdateCurrentFmt      = "Current version: %s";
 I18N_STR kUpdateAvailableFmt    = "Version %s available";
 I18N_STR kUpdateUpToDate        = "Firmware is up to date";

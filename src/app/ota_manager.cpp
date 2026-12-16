@@ -67,6 +67,23 @@ bool OtaManager::is_newer_version(const std::string& candidate, const std::strin
     return false;
 }
 
+bool OtaManager::apply_manifest(const std::string& body) {
+    OtaManifest parsed;
+    if (!parse_manifest(body, parsed)) {
+        state_ = OtaState::Failed;
+        message_ = "invalid manifest";
+        return false;
+    }
+    manifest_ = std::move(parsed);
+    message_.clear();
+    if (!is_newer_version(manifest_.version, current_version_)) {
+        state_ = OtaState::UpToDate;
+        return true;
+    }
+    state_ = OtaState::Available;
+    return true;
+}
+
 bool OtaManager::check(const std::string& manifest_url, const std::string& current_version) {
     current_version_ = current_version;
     progress_ = 0;
@@ -90,18 +107,35 @@ bool OtaManager::check(const std::string& manifest_url, const std::string& curre
         message_ = error.empty() ? "manifest fetch failed" : error;
         return false;
     }
-    OtaManifest parsed;
-    if (!parse_manifest(body, parsed)) {
+    return apply_manifest(body);
+}
+
+bool OtaManager::begin_check(const std::string& manifest_url, const std::string& current_version) {
+    if (state_ == OtaState::Checking || state_ == OtaState::Downloading) return false;
+    if (!platform_) {
         state_ = OtaState::Failed;
-        message_ = "invalid manifest";
+        message_ = "platform unavailable";
         return false;
     }
-    manifest_ = std::move(parsed);
-    if (!is_newer_version(manifest_.version, current_version_)) {
-        state_ = OtaState::UpToDate;
-        return true;
+    if (manifest_url.empty()) {
+        state_ = OtaState::Failed;
+        message_ = "manifest url empty";
+        return false;
     }
-    state_ = OtaState::Available;
+    if (!platform_->supports_async_manifest_fetch()) {
+        return check(manifest_url, current_version);
+    }
+    current_version_ = current_version;
+    progress_ = 0;
+    reboot_triggered_ = false;
+    message_.clear();
+    std::string error;
+    if (!platform_->start_manifest_fetch(manifest_url, error)) {
+        state_ = OtaState::Failed;
+        message_ = error.empty() ? "manifest fetch failed" : error;
+        return false;
+    }
+    state_ = OtaState::Checking;
     return true;
 }
 
@@ -129,6 +163,17 @@ void OtaManager::reboot() {
 }
 
 void OtaManager::tick() {
+    if (state_ == OtaState::Checking) {
+        if (!platform_ || !platform_->manifest_fetch_done()) return;
+        if (!platform_->manifest_fetch_ok()) {
+            const std::string err = platform_->manifest_fetch_error();
+            state_ = OtaState::Failed;
+            message_ = err.empty() ? "manifest fetch failed" : err;
+            return;
+        }
+        apply_manifest(platform_->manifest_fetch_body());
+        return;
+    }
     if (state_ != OtaState::Downloading || !platform_) return;
     progress_ = platform_->install_progress();
     if (!platform_->install_done()) return;

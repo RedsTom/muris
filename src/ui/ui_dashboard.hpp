@@ -147,6 +147,7 @@ private:
     void update_clock();
     void update_feedback();
     void update_banner();
+    void update_ota_button();
     void open_overflow_dialog();
     void close_overflow_dialog();
     void rebuild_for_theme();
@@ -188,6 +189,9 @@ private:
     lv_obj_t* toast_ = nullptr;
     lv_obj_t* toast_lbl_ = nullptr;
     uint32_t toast_until_ms_ = 0;
+    lv_obj_t* ota_btn_ = nullptr;
+    lv_obj_t* ota_btn_lbl_ = nullptr;
+    std::string ota_btn_text_;
     lv_obj_t* overflow_overlay_ = nullptr;
     lv_obj_t* overflow_list_ = nullptr;
     bool applied_light_ = false;

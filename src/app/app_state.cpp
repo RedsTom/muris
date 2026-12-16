@@ -14,6 +14,12 @@ namespace app {
 namespace {
 
 constexpr uint32_t kStateResyncMs = 5U * 60U * 1000U;
+// Periodic firmware update checks: first after boot, then every 6 hours.
+// Failures retry sooner so a panel that boots before Wi-Fi is ready still
+// discovers releases without waiting a full period.
+constexpr uint32_t kOtaFirstCheckDelayMs = 30U * 1000U;
+constexpr uint32_t kOtaCheckIntervalMs = 6U * 60U * 60U * 1000U;
+constexpr uint32_t kOtaRetryIntervalMs = 10U * 60U * 1000U;
 
 template <typename T, typename Fn>
 T* find_by_id(std::vector<T>& vec, const std::string& id, Fn&& on_found) {
@@ -338,7 +344,32 @@ bool AppState::is_loading_devices() const {
 
 void AppState::tick(uint32_t now_ms) {
     now_ms_ = now_ms;
+    const OtaState ota_before = ota_.state();
     ota_.tick();
+    const OtaState ota_after = ota_.state();
+    if (ota_before == OtaState::Checking && ota_after == OtaState::Failed) {
+        ota_next_check_ms_ = now_ms + kOtaRetryIntervalMs;
+    }
+    if (ota_.has_platform()) {
+        if (!ota_auto_check_armed_) {
+            ota_auto_check_armed_ = true;
+            ota_next_check_ms_ = now_ms + kOtaFirstCheckDelayMs;
+        }
+        if (ota_after != OtaState::Checking &&
+            static_cast<int32_t>(now_ms - ota_next_check_ms_) >= 0) {
+            if (ota_after == OtaState::Downloading || ota_after == OtaState::Installed) {
+                ota_next_check_ms_ = now_ms + kOtaRetryIntervalMs;
+            } else {
+                const char* url = settings_.ota_manifest_url.empty()
+                    ? kDefaultOtaManifestUrl
+                    : settings_.ota_manifest_url.c_str();
+                ota_.begin_check(url, firmware_version_);
+                values_dirty_ = true;
+                ota_next_check_ms_ = now_ms +
+                    (ota_.state() == OtaState::Failed ? kOtaRetryIntervalMs : kOtaCheckIntervalMs);
+            }
+        }
+    }
     if (conn_state_ != ha::HaConnState::Connected) {
         const bool offline = conn_state_ == ha::HaConnState::Disconnected || conn_state_ == ha::HaConnState::Error;
         if (offline && !settings_.ha_url.empty() && !settings_.ha_token.empty() &&
@@ -950,7 +981,10 @@ bool AppState::ota_check() {
     const char* url = settings_.ota_manifest_url.empty()
         ? kDefaultOtaManifestUrl
         : settings_.ota_manifest_url.c_str();
-    const bool ok = ota_.check(url, firmware_version_);
+    const bool ok = ota_.begin_check(url, firmware_version_);
+    ota_auto_check_armed_ = true;
+    if (ota_.state() == OtaState::Checking) ota_next_check_ms_ = now_ms_ + kOtaCheckIntervalMs;
+    else if (ota_.state() == OtaState::Failed) ota_next_check_ms_ = now_ms_ + kOtaRetryIntervalMs;
     values_dirty_ = true;
     return ok;
 }

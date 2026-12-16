@@ -509,6 +509,31 @@ void UiDashboard::build_ui() {
     nav_.build(scr, [this](PageId p) { navigate(p); }, [this]() { enter_sleep(); },
                [this]() { open_overflow_dialog(); });
 
+    // Bottom-bar update button, shown only when a firmware update is available.
+    ota_btn_ = lv_button_create(nav_.root());
+    theme::style_button_base(ota_btn_, theme::col_green_dark());
+    lv_obj_set_height(ota_btn_, 46);
+    lv_obj_set_style_pad_hor(ota_btn_, 18, 0);
+    lv_obj_set_style_pad_column(ota_btn_, 8, 0);
+    lv_obj_set_style_border_color(ota_btn_, theme::col_green(), 0);
+    lv_obj_set_flex_flow(ota_btn_, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(ota_btn_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t* ota_ico = lv_label_create(ota_btn_);
+    lv_label_set_text(ota_ico, icons::kArrowDown);
+    lv_obj_set_style_text_font(ota_ico, &font_lucide_22, 0);
+    lv_obj_set_style_text_color(ota_ico, theme::col_text(), 0);
+    ota_btn_lbl_ = lv_label_create(ota_btn_);
+    lv_label_set_text(ota_btn_lbl_, i18n::kUpdateButton);
+    lv_obj_set_style_text_font(ota_btn_lbl_, &font_inter_18, 0);
+    lv_obj_set_style_text_color(ota_btn_lbl_, theme::col_text(), 0);
+    lv_obj_move_to_index(ota_btn_, 1);
+    theme::on_click(ota_btn_, [this]() {
+        if (state_.ota().state() != app::OtaState::Available) return;
+        state_.ota_install();
+        update_ota_button();
+    });
+    lv_obj_add_flag(ota_btn_, LV_OBJ_FLAG_HIDDEN);
+
     banner_ = lv_obj_create(scr);
     lv_obj_set_size(banner_, theme::kScreenWidth, 34);
     lv_obj_set_pos(banner_, 0, theme::kTopbarHeight);
@@ -600,6 +625,9 @@ void UiDashboard::destroy_ui() {
     banner_retry_ = nullptr;
     toast_ = nullptr;
     toast_lbl_ = nullptr;
+    ota_btn_ = nullptr;
+    ota_btn_lbl_ = nullptr;
+    ota_btn_text_.clear();
     overflow_overlay_ = nullptr;
     overflow_list_ = nullptr;
     control_pending_ = true;
@@ -646,6 +674,7 @@ void UiDashboard::on_tick() {
         lv_obj_add_flag(toast_, LV_OBJ_FLAG_HIDDEN);
     }
     update_banner();
+    update_ota_button();
     if (state_.ha_load_progress().active) {
         // Loading: only refresh lightweight progress labels, keep dirty flags for later.
         settings_->sync(state_);
@@ -875,6 +904,41 @@ void UiDashboard::update_banner() {
     if (banner_retry_) {
         if (!loading && offline) lv_obj_remove_flag(banner_retry_, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(banner_retry_, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+void UiDashboard::update_ota_button() {
+    if (!ota_btn_ || !ota_btn_lbl_) return;
+    const auto& ota = state_.ota();
+    const app::OtaState st = ota.state();
+    char buf[96];
+    std::string text;
+    switch (st) {
+        case app::OtaState::Available:
+            text = i18n::kUpdateButton;
+            break;
+        case app::OtaState::Downloading:
+            std::snprintf(buf, sizeof(buf), i18n::kUpdateDownloadingFmt, ota.progress());
+            text = buf;
+            break;
+        case app::OtaState::Installed:
+            text = i18n::kUpdateRestarting;
+            break;
+        default:
+            break;
+    }
+    if (text.empty()) {
+        if (!lv_obj_has_flag(ota_btn_, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(ota_btn_, LV_OBJ_FLAG_HIDDEN);
+        }
+        return;
+    }
+    if (ota_btn_text_ != text) {
+        lv_label_set_text(ota_btn_lbl_, text.c_str());
+        ota_btn_text_ = text;
+    }
+    if (lv_obj_has_flag(ota_btn_, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_remove_flag(ota_btn_, LV_OBJ_FLAG_HIDDEN);
     }
 }
 

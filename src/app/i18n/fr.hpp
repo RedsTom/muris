@@ -407,6 +407,7 @@ I18N_STR kActionFailed          = "Echec de la commande";
 I18N_STR kUpdateCard            = "Mise a jour du firmware";
 I18N_STR kUpdateCheck           = "Verifier";
 I18N_STR kUpdateInstall         = "Installer";
+I18N_STR kUpdateButton          = "Mettre à jour";
 I18N_STR kUpdateCurrentFmt      = "Version actuelle : %s";
 I18N_STR kUpdateAvailableFmt    = "Version %s disponible";
 I18N_STR kUpdateUpToDate        = "Le firmware est a jour";
