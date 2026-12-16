@@ -1,7 +1,5 @@
 #pragma once
 
-#include "i18n.hpp"
-
 #include <array>
 #include <cstdint>
 #include <string>
@@ -105,23 +103,6 @@ struct BinarySensorEntity {
     bool is_on = false;
 };
 
-/** @brief Calendar entity discovered from Home Assistant (calendar.*). */
-struct CalendarEntity {
-    std::string entity_id;
-    std::string name;
-};
-
-/** @brief Single upcoming calendar event. */
-struct CalendarEvent {
-    std::string calendar_id;
-    std::string calendar_name;
-    std::string summary;
-    std::string start;    ///< ISO date (YYYY-MM-DD) or datetime (YYYY-MM-DDTHH:MM:SS...)
-    std::string end;
-    std::string location;
-    bool all_day = false;
-};
-
 /** @brief Single numeric data point in a 24h sensor history series. */
 struct HistoryPoint {
     int64_t timestamp = 0; ///< Unix epoch seconds
@@ -175,7 +156,6 @@ enum class WeatherCondition {
 struct WeatherForecastItem {
     std::string datetime;
     WeatherCondition condition = WeatherCondition::Sunny;
-    std::string label = i18n::kWeatherSunny;
     float temp = 0.0f;
     bool has_temp = false;
     float temp_low = 0.0f;
@@ -198,7 +178,6 @@ struct WeatherEntity {
     std::string entity_id;
     std::string friendly_name;
     WeatherCondition condition = WeatherCondition::Sunny;
-    std::string label = i18n::kWeatherSunny;
     float temp_current = 21.0f;
     float temp_low = 19.0f;
     float temp_high = 24.0f;

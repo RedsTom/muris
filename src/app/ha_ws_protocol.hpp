@@ -34,16 +34,8 @@ public:
 
     explicit HaWsProtocol(SendFn send_fn);
 
-    void set_callbacks(
-        IHaClient::StateCallback on_state,
-        IHaClient::ConnCallback on_conn,
-        IHaClient::RegistryCallback on_registry = nullptr,
-        IHaClient::ForecastCallback on_forecast = nullptr,
-        IHaClient::EnergyPrefsCallback on_energy_prefs = nullptr,
-        IHaClient::EnergyDayStatsCallback on_energy_stats = nullptr,
-        IHaClient::CalendarEventsCallback on_calendar_events = nullptr,
-        IHaClient::HistoryCallback on_history = nullptr
-    );
+    /** @brief Install the callback set used for incoming data and errors. */
+    void set_callbacks(IHaClient::Callbacks callbacks);
 
     /** @brief Reset session state and configure the access token for the next connection. */
     void reset(const std::string& token);
@@ -70,7 +62,6 @@ public:
     bool send_fetch_weather_forecast(const std::string& entity_id);
     bool send_fetch_energy_prefs();
     bool send_fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids);
-    bool send_fetch_calendar_events(const std::vector<std::string>& calendar_ids);
     bool send_fetch_entity_history(const std::string& entity_id);
     bool send_subscribe_state_changed();
     bool send_call_service(
@@ -81,18 +72,44 @@ public:
     );
 
 private:
+    enum class ReqKind {
+        GetStates = 0,
+        Areas,
+        Devices,
+        Entities,
+        ForecastDaily,
+        ForecastHourly,
+        EnergyPrefs,
+        EnergyHourly,
+        EnergyDaily,
+        History,
+        Subscribe
+    };
+
+    struct PendingRequest {
+        ReqKind kind = ReqKind::GetStates;
+        std::string context;
+    };
+
     bool send_json_obj(::cJSON* obj);
-    int send_simple_cmd(const char* type, const char* extra_key = nullptr, const char* extra_val = nullptr);
+    int send_simple_cmd(
+        const char* type,
+        ReqKind kind,
+        const char* extra_key = nullptr,
+        const char* extra_val = nullptr
+    );
+    void track(int msg_id, ReqKind kind, const std::string& context = {});
 
     void dispatch_root(::cJSON* root);
     void handle_result(::cJSON* root);
-    void handle_forecast_result(::cJSON* res, bool is_hourly);
+    void handle_failed_result(int msg_id, const std::string& detail);
+    void handle_forecast_result(::cJSON* res, bool is_hourly, const std::string& entity_id);
     void handle_energy_prefs_result(::cJSON* res);
     void handle_energy_stats_result(::cJSON* res, bool is_hourly);
-    void handle_calendar_result(::cJSON* res);
-    void handle_history_result(::cJSON* res);
-    void handle_registry_result(int msg_id, ::cJSON* res);
+    void handle_history_result(::cJSON* res, const std::string& entity_id);
+    void handle_registry_result(ReqKind kind, ::cJSON* res);
     void try_emit_registry();
+    void emit_energy_stats_if_done();
 
     SendFn send_fn_;
     std::string token_;
@@ -103,18 +120,7 @@ private:
     std::size_t pending_states_idx_ = 0;
     bool states_received_ = false;
 
-    int get_states_req_id_ = -1;
-    int areas_req_id_ = -1;
-    int devices_req_id_ = -1;
-    int entities_req_id_ = -1;
-    int daily_forecast_req_id_ = -1;
-    int hourly_forecast_req_id_ = -1;
-    int energy_prefs_req_id_ = -1;
-    int energy_hourly_req_id_ = -1;
-    int energy_daily_req_id_ = -1;
-    int calendar_req_id_ = -1;
-    int history_req_id_ = -1;
-    std::string history_entity_id_;
+    std::unordered_map<int, PendingRequest> pending_;
 
     int energy_day_offset_ = 0;
     std::vector<std::string> energy_stat_ids_;
@@ -122,7 +128,6 @@ private:
     bool energy_hourly_done_ = false;
     bool energy_daily_done_ = false;
 
-    std::string forecast_entity_id_;
     bool areas_done_ = false;
     bool devices_done_ = false;
     bool entities_done_ = false;
@@ -132,14 +137,7 @@ private:
     std::unordered_map<std::string, std::string> entity_to_device_;
     std::unordered_set<std::string> entity_ha_hidden_;
 
-    IHaClient::StateCallback on_state_;
-    IHaClient::ConnCallback on_conn_;
-    IHaClient::RegistryCallback on_registry_;
-    IHaClient::ForecastCallback on_forecast_;
-    IHaClient::EnergyPrefsCallback on_energy_prefs_;
-    IHaClient::EnergyDayStatsCallback on_energy_stats_;
-    IHaClient::CalendarEventsCallback on_calendar_events_;
-    IHaClient::HistoryCallback on_history_;
+    IHaClient::Callbacks callbacks_;
 };
 
 } // namespace ha

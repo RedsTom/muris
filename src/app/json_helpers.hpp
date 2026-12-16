@@ -59,6 +59,33 @@ inline std::string json_dump(const cJSON* obj) {
     return out;
 }
 
+/** @brief Build a one-key JSON object with an integer value. */
+inline std::string json_kv_int(const char* key, int val) {
+    cJSON* obj = cJSON_CreateObject();
+    cJSON_AddNumberToObject(obj, key, val);
+    std::string out = json_dump(obj);
+    cJSON_Delete(obj);
+    return out;
+}
+
+/** @brief Build a one-key JSON object with a float value rounded to 0.1. */
+inline std::string json_kv_float(const char* key, float val) {
+    cJSON* obj = cJSON_CreateObject();
+    cJSON_AddNumberToObject(obj, key, std::round(val * 10.0) / 10.0);
+    std::string out = json_dump(obj);
+    cJSON_Delete(obj);
+    return out;
+}
+
+/** @brief Build a one-key JSON object with a string value. */
+inline std::string json_kv_str(const char* key, const std::string& val) {
+    cJSON* obj = cJSON_CreateObject();
+    cJSON_AddStringToObject(obj, key, val.c_str());
+    std::string out = json_dump(obj);
+    cJSON_Delete(obj);
+    return out;
+}
+
 /**
  * @brief Strictly parse a finite floating-point number (rejects NaN, Inf, and trailing garbage).
  */

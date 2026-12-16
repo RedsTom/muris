@@ -39,23 +39,39 @@ std::vector<std::string> parse_string_array(const cJSON* attrs, const char* key)
 
 } // namespace
 
-std::pair<WeatherCondition, std::string> map_ha_weather(const std::string& state) {
+bool is_supported_domain(const std::string& entity_id) {
+    const std::size_t dot = entity_id.find('.');
+    const std::string domain = entity_id.substr(0, dot == std::string::npos ? entity_id.size() : dot);
+    return domain == "light" || domain == "switch" || domain == "cover" || domain == "lock" ||
+           domain == "binary_sensor" || domain == "climate" || domain == "alarm_control_panel" ||
+           domain == "vacuum" || domain == "sensor" || domain == "weather" || domain == "sun";
+}
+
+const std::vector<const char*>& kept_attribute_keys() {
+    static const std::vector<const char*> keys = {
+        "friendly_name", "brightness", "supported_color_modes", "color_temp_kelvin", "color_temp",
+        "min_color_temp_kelvin", "max_color_temp_kelvin", "min_mireds", "max_mireds", "rgb_color",
+        "current_position", "current_temperature", "temperature", "min_temp", "max_temp",
+        "preset_mode", "hvac_modes", "preset_modes", "battery_level", "device_class",
+        "unit_of_measurement",
+    };
+    return keys;
+}
+
+WeatherCondition map_ha_weather(const std::string& state) {
     if (state == "lightning" || state == "lightning-rainy") {
-        return {WeatherCondition::RainThunder, i18n::kWeatherStorm};
+        return WeatherCondition::RainThunder;
     }
     if (state == "rainy" || state == "pouring") {
-        return {WeatherCondition::Rainy, i18n::kWeatherRainy};
+        return WeatherCondition::Rainy;
     }
     if (state == "snowy" || state == "snowy-rainy" || state == "hail") {
-        return {WeatherCondition::Snowy, i18n::kWeatherSnowy};
+        return WeatherCondition::Snowy;
     }
     if (state == "partlycloudy" || state == "cloudy" || state == "fog" || state == "windy") {
-        return {WeatherCondition::PartlyCloudy, i18n::kWeatherCloudy};
+        return WeatherCondition::PartlyCloudy;
     }
-    if (state == "clear-night") {
-        return {WeatherCondition::Sunny, i18n::kWeatherClearNight};
-    }
-    return {WeatherCondition::Sunny, i18n::kWeatherSunny};
+    return WeatherCondition::Sunny;
 }
 
 bool upsert_light(
@@ -286,20 +302,6 @@ std::pair<bool, bool> upsert_binary_sensor(
     }
     sensors.push_back(BinarySensorEntity{update.entity_id, friendly, area, dc, is_on});
     return {true, true};
-}
-
-bool upsert_calendar(
-    std::vector<CalendarEntity>& calendars,
-    const ha::HaEntityUpdate& update,
-    const std::string& friendly
-) {
-    if (update_if_exists(calendars, update.entity_id, [&](CalendarEntity& c) {
-            c.name = friendly;
-        })) {
-        return false;
-    }
-    calendars.push_back(CalendarEntity{update.entity_id, friendly});
-    return true;
 }
 
 std::pair<bool, bool> upsert_sensor(

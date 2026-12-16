@@ -10,24 +10,8 @@ namespace test {
 
 class MockHaClient final : public ha::IHaClient {
 public:
-    void set_callbacks(
-        StateCallback on_state,
-        ConnCallback on_conn,
-        RegistryCallback on_registry = nullptr,
-        ForecastCallback on_forecast = nullptr,
-        EnergyPrefsCallback on_energy_prefs = nullptr,
-        EnergyDayStatsCallback on_energy_stats = nullptr,
-        CalendarEventsCallback on_calendar_events = nullptr,
-        HistoryCallback on_history = nullptr
-    ) override {
-        on_state_ = std::move(on_state);
-        on_conn_ = std::move(on_conn);
-        on_registry_ = std::move(on_registry);
-        on_forecast_ = std::move(on_forecast);
-        on_energy_prefs_ = std::move(on_energy_prefs);
-        on_energy_stats_ = std::move(on_energy_stats);
-        on_calendar_events_ = std::move(on_calendar_events);
-        on_history_ = std::move(on_history);
+    void set_callbacks(Callbacks callbacks) override {
+        callbacks_ = std::move(callbacks);
     }
 
     bool connect(const std::string& url, const std::string& token) override {
@@ -51,7 +35,6 @@ public:
         last_stat_ids = stat_ids;
         return true;
     }
-    bool fetch_calendar_events(const std::vector<std::string>&) override { return true; }
     bool fetch_entity_history(const std::string&) override { return true; }
     bool subscribe_state_changed() override { return true; }
 
@@ -61,6 +44,7 @@ public:
         const std::string& entity_id,
         const std::string& service_data_json = {}
     ) override {
+        if (fail_services) return false;
         last_domain = domain;
         last_service = service;
         last_entity_id = entity_id;
@@ -69,8 +53,13 @@ public:
     }
 
     ha::HaConnState conn_state() const override { return state; }
+    ha::IHaClient::HaLoadProgress load_progress() const override {
+        return ha::IHaClient::HaLoadProgress{0, 0, 3, states_received, false, 0, 0};
+    }
 
     ha::HaConnState state = ha::HaConnState::Connected;
+    bool states_received = true;
+    bool fail_services = false;
     std::string last_url;
     std::string last_token;
     std::string last_domain;
@@ -83,14 +72,7 @@ public:
     std::vector<std::string> weather_requests;
 
 private:
-    StateCallback on_state_;
-    ConnCallback on_conn_;
-    RegistryCallback on_registry_;
-    ForecastCallback on_forecast_;
-    EnergyPrefsCallback on_energy_prefs_;
-    EnergyDayStatsCallback on_energy_stats_;
-    CalendarEventsCallback on_calendar_events_;
-    HistoryCallback on_history_;
+    Callbacks callbacks_;
 };
 
 } // namespace test

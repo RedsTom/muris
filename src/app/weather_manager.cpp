@@ -10,11 +10,22 @@
 
 namespace app {
 
-void WeatherManager::set_entity_id(const std::string& entity_id) {
-    configured_entity_ = entity_id;
-    if (entity_id.empty()) {
-        weather_ = WeatherEntity{};
+const char* weather_condition_label(WeatherCondition cond) {
+    switch (cond) {
+        case WeatherCondition::Sunny: return i18n::kWeatherSunny;
+        case WeatherCondition::PartlyCloudy: return i18n::kWeatherCloudy;
+        case WeatherCondition::Rainy: return i18n::kWeatherRainy;
+        case WeatherCondition::RainThunder: return i18n::kWeatherStorm;
+        case WeatherCondition::Snowy: return i18n::kWeatherSnowy;
     }
+    return i18n::kWeatherSunny;
+}
+
+void WeatherManager::set_entity_id(const std::string& entity_id) {
+    if (entity_id == configured_entity_) return;
+    configured_entity_ = entity_id;
+    forecast_requested_for_.clear();
+    weather_ = WeatherEntity{};
 }
 
 bool WeatherManager::on_entity_update(
@@ -28,12 +39,10 @@ bool WeatherManager::on_entity_update(
 
     if (domain == "weather") {
         const bool first_seen = !weather_.available;
-        auto [cond, label] = parser::map_ha_weather(update.state);
         weather_.available = true;
         weather_.entity_id = update.entity_id;
         weather_.friendly_name = util::json_str(attrs, "friendly_name", update.entity_id.c_str());
-        weather_.condition = cond;
-        weather_.label = label;
+        weather_.condition = parser::map_ha_weather(update.state);
         weather_.temp_current = static_cast<float>(util::json_num(attrs, "temperature", weather_.temp_current));
 
         auto opt_num = [&](const char* key, bool& has_flag, float& out_val) {
@@ -63,9 +72,7 @@ bool WeatherManager::on_entity_update(
             cJSON_ArrayForEach(item, forecast) {
                 WeatherForecastItem fi;
                 fi.datetime = util::json_str(item, "datetime");
-                auto [fc, fl] = parser::map_ha_weather(util::json_str(item, "condition"));
-                fi.condition = fc;
-                fi.label = fl;
+                fi.condition = parser::map_ha_weather(util::json_str(item, "condition"));
                 if (auto v = util::json_opt_float(item, "temperature")) { fi.has_temp = true; fi.temp = *v; }
                 if (auto v = util::json_opt_float(item, "templow")) { fi.has_temp_low = true; fi.temp_low = *v; }
                 if (auto v = util::json_opt_float(item, "precipitation")) { fi.has_precipitation = true; fi.precipitation = *v; }
@@ -77,7 +84,9 @@ bool WeatherManager::on_entity_update(
             }
             if (weather_.daily_forecast[0].has_temp_low) weather_.temp_low  = weather_.daily_forecast[0].temp_low;
             if (weather_.daily_forecast[0].has_temp)     weather_.temp_high = weather_.daily_forecast[0].temp;
-        } else if (first_seen && conn_state == ha::HaConnState::Connected) {
+        } else if ((first_seen || forecast_requested_for_ != update.entity_id) &&
+                   conn_state == ha::HaConnState::Connected) {
+            forecast_requested_for_ = update.entity_id;
             client.fetch_weather_forecast(update.entity_id);
         }
         return true;
@@ -110,9 +119,7 @@ bool WeatherManager::on_forecast(
     for (const auto& e : entries) {
         WeatherForecastItem fi;
         fi.datetime = e.datetime;
-        auto [fc, fl] = parser::map_ha_weather(e.condition);
-        fi.condition = fc;
-        fi.label = fl;
+        fi.condition = parser::map_ha_weather(e.condition);
         fi.temp = e.temp;                     fi.has_temp = e.has_temp;
         fi.temp_low = e.temp_low;             fi.has_temp_low = e.has_temp_low;
         fi.precipitation = e.precipitation;   fi.has_precipitation = e.has_precipitation;
@@ -139,11 +146,11 @@ void WeatherManager::set_preview_weather(WeatherCondition cond) {
     weather_.available = true;
     weather_.condition = cond;
     switch (cond) {
-        case WeatherCondition::Sunny:        weather_.label = i18n::kWeatherSunny;  weather_.temp_low = 19; weather_.temp_high = 24; break;
-        case WeatherCondition::PartlyCloudy: weather_.label = i18n::kWeatherCloudy; weather_.temp_low = 15; weather_.temp_high = 20; break;
-        case WeatherCondition::Rainy:        weather_.label = i18n::kWeatherRainy;  weather_.temp_low = 11; weather_.temp_high = 16; break;
-        case WeatherCondition::RainThunder:  weather_.label = i18n::kWeatherStorm;  weather_.temp_low = 8;  weather_.temp_high = 18; break;
-        case WeatherCondition::Snowy:        weather_.label = i18n::kWeatherSnowy;  weather_.temp_low = -3; weather_.temp_high = 2;  break;
+        case WeatherCondition::Sunny:        weather_.temp_low = 19; weather_.temp_high = 24; break;
+        case WeatherCondition::PartlyCloudy: weather_.temp_low = 15; weather_.temp_high = 20; break;
+        case WeatherCondition::Rainy:        weather_.temp_low = 11; weather_.temp_high = 16; break;
+        case WeatherCondition::RainThunder:  weather_.temp_low = 8;  weather_.temp_high = 18; break;
+        case WeatherCondition::Snowy:        weather_.temp_low = -3; weather_.temp_high = 2;  break;
     }
 }
 

@@ -1,8 +1,11 @@
 #include "ha_ws_protocol.hpp"
 
+#include "ha_entity_parser.hpp"
 #include "i18n.hpp"
 #include "json_helpers.hpp"
 
+#include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
@@ -14,25 +17,6 @@ namespace {
 using app::util::JsonPtr;
 using app::util::json_str;
 
-bool is_supported_domain(const std::string& entity_id) {
-    const std::size_t dot = entity_id.find('.');
-    const std::string_view d(entity_id.data(), dot == std::string::npos ? entity_id.size() : dot);
-    return d == "light" || d == "switch" || d == "cover" || d == "lock" ||
-           d == "binary_sensor" || d == "climate" || d == "alarm_control_panel" ||
-           d == "vacuum" || d == "sensor" || d == "weather" || d == "sun";
-}
-
-// Attribute keys actually consumed by ha_entity_parser / energy_manager.
-// Everything else (media, forecasts of non-weather entities, etc.) is dropped before
-// serialization to avoid large per-entity allocations. Weather keeps all attributes.
-constexpr const char* kKeptAttrs[] = {
-    "friendly_name", "brightness", "supported_color_modes", "color_temp_kelvin", "color_temp",
-    "min_color_temp_kelvin", "max_color_temp_kelvin", "min_mireds", "max_mireds", "rgb_color",
-    "current_position", "current_temperature", "temperature", "min_temp", "max_temp",
-    "preset_mode", "hvac_modes", "preset_modes", "battery_level", "device_class",
-    "unit_of_measurement",
-};
-
 HaEntityUpdate parse_entity_obj(const cJSON* obj) {
     HaEntityUpdate upd;
     upd.entity_id = json_str(obj, "entity_id");
@@ -42,7 +26,7 @@ HaEntityUpdate parse_entity_obj(const cJSON* obj) {
             upd.attributes_json = app::util::json_dump(att);
         } else {
             cJSON* slim = cJSON_CreateObject();
-            for (const char* key : kKeptAttrs) {
+            for (const char* key : app::parser::kept_attribute_keys()) {
                 if (cJSON* v = cJSON_GetObjectItemCaseSensitive(att, key)) {
                     cJSON_AddItemReferenceToObject(slim, key, v);
                 }
@@ -66,18 +50,47 @@ std::string to_utc_iso(std::time_t ts) {
     return std::string(buf);
 }
 
+std::time_t utc_to_epoch(const std::tm& utc) {
+#ifdef _WIN32
+    return _mkgmtime(const_cast<std::tm*>(&utc));
+#else
+    return timegm(const_cast<std::tm*>(&utc));
+#endif
+}
+
 /**
- * @brief Parse an ISO-8601 start timestamp into the local hour [0..23].
+ * @brief Parse an ISO-8601 timestamp into the local hour [0..23].
  *
- * Converts UTC ('Z') timestamps to local time so hourly buckets align with
- * numeric epoch timestamps returned by newer Home Assistant versions.
+ * Handles 'Z', explicit numeric offsets (+HH:MM / -HH:MM), and naive
+ * timestamps (assumed local time).
  */
 int parse_iso_local_hour(const std::string& iso) {
     int y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0;
     if (std::sscanf(iso.c_str(), "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &s) < 4) {
         return -1;
     }
+    if (h < 0 || h > 23) return -1;
+
+    int offset_min = 0;
+    bool has_zone = false;
     if (!iso.empty() && iso.back() == 'Z') {
+        has_zone = true;
+    } else {
+        const std::size_t t_pos = iso.find('T');
+        const std::size_t tz_pos = (t_pos == std::string::npos) ? std::string::npos
+                                                                 : iso.find_first_of("+-", t_pos);
+        if (tz_pos != std::string::npos && tz_pos + 1 < iso.size()) {
+            int oh = 0, om = 0;
+            const char sign = iso[tz_pos];
+            const int parsed = std::sscanf(iso.c_str() + tz_pos + 1, "%d:%d", &oh, &om);
+            if (parsed >= 1 && oh >= 0 && oh <= 14 && om >= 0 && om < 60) {
+                offset_min = (oh * 60 + om) * (sign == '-' ? -1 : 1);
+                has_zone = true;
+            }
+        }
+    }
+
+    if (has_zone) {
         std::tm utc{};
         utc.tm_year = y - 1900;
         utc.tm_mon = mo - 1;
@@ -85,51 +98,36 @@ int parse_iso_local_hour(const std::string& iso) {
         utc.tm_hour = h;
         utc.tm_min = mi;
         utc.tm_sec = s;
-#ifdef _WIN32
-        const std::time_t t = _mkgmtime(&utc);
-#else
-        const std::time_t t = timegm(&utc);
-#endif
+        const std::time_t t = utc_to_epoch(utc);
         if (t != static_cast<std::time_t>(-1)) {
-            return app::util::to_local_tm(t).tm_hour;
+            const std::time_t shifted = t - static_cast<std::time_t>(offset_min) * 60;
+            return app::util::to_local_tm(shifted).tm_hour;
         }
     }
-    return (h >= 0 && h < 24) ? h : -1;
+    return h;
 }
 
 } // namespace
 
 HaWsProtocol::HaWsProtocol(SendFn send_fn) : send_fn_(std::move(send_fn)) {}
 
-void HaWsProtocol::set_callbacks(
-    IHaClient::StateCallback on_state,
-    IHaClient::ConnCallback on_conn,
-    IHaClient::RegistryCallback on_registry,
-    IHaClient::ForecastCallback on_forecast,
-    IHaClient::EnergyPrefsCallback on_energy_prefs,
-    IHaClient::EnergyDayStatsCallback on_energy_stats,
-    IHaClient::CalendarEventsCallback on_calendar_events,
-    IHaClient::HistoryCallback on_history
-) {
-    on_state_ = std::move(on_state);
-    on_conn_ = std::move(on_conn);
-    on_registry_ = std::move(on_registry);
-    on_forecast_ = std::move(on_forecast);
-    on_energy_prefs_ = std::move(on_energy_prefs);
-    on_energy_stats_ = std::move(on_energy_stats);
-    on_calendar_events_ = std::move(on_calendar_events);
-    on_history_ = std::move(on_history);
+void HaWsProtocol::set_callbacks(IHaClient::Callbacks callbacks) {
+    callbacks_ = std::move(callbacks);
 }
 
 void HaWsProtocol::reset(const std::string& token) {
     token_ = token;
-    get_states_req_id_ = -1;
-    areas_req_id_ = devices_req_id_ = entities_req_id_ = -1;
-    daily_forecast_req_id_ = hourly_forecast_req_id_ = -1;
-    energy_prefs_req_id_ = energy_hourly_req_id_ = energy_daily_req_id_ = -1;
-    calendar_req_id_ = history_req_id_ = -1;
+    pending_.clear();
+    energy_day_offset_ = 0;
+    energy_stat_ids_.clear();
+    energy_pending_.clear();
     energy_hourly_done_ = energy_daily_done_ = false;
     areas_done_ = devices_done_ = entities_done_ = false;
+    areas_cache_.clear();
+    device_to_area_.clear();
+    entity_direct_area_.clear();
+    entity_to_device_.clear();
+    entity_ha_hidden_.clear();
     pending_states_.clear();
     pending_states_idx_ = 0;
     states_received_ = false;
@@ -140,7 +138,13 @@ bool HaWsProtocol::send_json_obj(cJSON* obj) {
     return send_fn_(app::util::json_dump(obj));
 }
 
-int HaWsProtocol::send_simple_cmd(const char* type, const char* extra_key, const char* extra_val) {
+void HaWsProtocol::track(int msg_id, ReqKind kind, const std::string& context) {
+    if (msg_id > 0) {
+        pending_[msg_id] = PendingRequest{kind, context};
+    }
+}
+
+int HaWsProtocol::send_simple_cmd(const char* type, ReqKind kind, const char* extra_key, const char* extra_val) {
     const int id = next_id_.fetch_add(1);
     JsonPtr msg(cJSON_CreateObject());
     cJSON_AddNumberToObject(msg.get(), "id", id);
@@ -148,19 +152,19 @@ int HaWsProtocol::send_simple_cmd(const char* type, const char* extra_key, const
     if (extra_key && extra_val) {
         cJSON_AddStringToObject(msg.get(), extra_key, extra_val);
     }
-    return send_json_obj(msg.get()) ? id : -1;
+    if (!send_json_obj(msg.get())) return -1;
+    track(id, kind);
+    return id;
 }
 
 bool HaWsProtocol::send_get_states() {
     if (state_.load() != HaConnState::Connected) return false;
-    get_states_req_id_ = send_simple_cmd("get_states");
-    return get_states_req_id_ > 0;
+    return send_simple_cmd("get_states", ReqKind::GetStates) > 0;
 }
 
 bool HaWsProtocol::send_fetch_registries() {
     if (state_.load() != HaConnState::Connected) return false;
     areas_done_ = devices_done_ = entities_done_ = false;
-    areas_req_id_ = devices_req_id_ = entities_req_id_ = -1;
     areas_cache_.clear();
     device_to_area_.clear();
     entity_direct_area_.clear();
@@ -169,13 +173,11 @@ bool HaWsProtocol::send_fetch_registries() {
 
     // Chain registries sequentially (areas -> devices -> entities) to avoid
     // saturating embedded TCP/SDIO buffers with 3 large concurrent responses.
-    areas_req_id_ = send_simple_cmd("config/area_registry/list");
-    return areas_req_id_ > 0;
+    return send_simple_cmd("config/area_registry/list", ReqKind::Areas) > 0;
 }
 
 bool HaWsProtocol::send_fetch_weather_forecast(const std::string& entity_id) {
     if (state_.load() != HaConnState::Connected || entity_id.empty()) return false;
-    forecast_entity_id_ = entity_id;
 
     auto send_req = [&](const char* kind) -> int {
         const int id = next_id_.fetch_add(1);
@@ -194,18 +196,19 @@ bool HaWsProtocol::send_fetch_weather_forecast(const std::string& entity_id) {
         cJSON_AddStringToObject(sdata, "type", kind);
         cJSON_AddItemToObject(msg.get(), "service_data", sdata);
 
-        return send_json_obj(msg.get()) ? id : -1;
+        if (!send_json_obj(msg.get())) return -1;
+        track(id, std::string(kind) == "hourly" ? ReqKind::ForecastHourly : ReqKind::ForecastDaily, entity_id);
+        return id;
     };
 
-    daily_forecast_req_id_ = send_req("daily");
-    hourly_forecast_req_id_ = send_req("hourly");
-    return daily_forecast_req_id_ > 0 && hourly_forecast_req_id_ > 0;
+    const int daily_id = send_req("daily");
+    const int hourly_id = send_req("hourly");
+    return daily_id > 0 && hourly_id > 0;
 }
 
 bool HaWsProtocol::send_fetch_energy_prefs() {
     if (state_.load() != HaConnState::Connected) return false;
-    energy_prefs_req_id_ = send_simple_cmd("energy/get_prefs");
-    return energy_prefs_req_id_ > 0;
+    return send_simple_cmd("energy/get_prefs", ReqKind::EnergyPrefs) > 0;
 }
 
 bool HaWsProtocol::send_fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids) {
@@ -220,18 +223,21 @@ bool HaWsProtocol::send_fetch_energy_day_stats(int day_offset, const std::vector
     energy_hourly_done_ = false;
     energy_daily_done_ = false;
 
-    std::tm tm_loc = app::util::local_time_now();
-    tm_loc.tm_hour = 0;
-    tm_loc.tm_min = 0;
-    tm_loc.tm_sec = 0;
-    tm_loc.tm_mday += day_offset;
-    const std::time_t t_start = std::mktime(&tm_loc);
-    const std::time_t t_end = t_start + 24 * 3600 - 1;
+    std::tm tm_start = app::util::local_time_now();
+    tm_start.tm_hour = 0;
+    tm_start.tm_min = 0;
+    tm_start.tm_sec = 0;
+    tm_start.tm_mday += day_offset;
+    const std::time_t t_start = std::mktime(&tm_start);
+    // Next local midnight, so DST 23h/25h days are covered exactly.
+    std::tm tm_next = tm_start;
+    tm_next.tm_mday += 1;
+    const std::time_t t_end = std::mktime(&tm_next) - 1;
 
     const std::string iso_start = to_utc_iso(t_start);
     const std::string iso_end = to_utc_iso(t_end);
 
-    auto send_stats_req = [&](const char* period) -> int {
+    auto send_stats_req = [&](const char* period, ReqKind kind) -> int {
         const int sid = next_id_.fetch_add(1);
         JsonPtr sreq(cJSON_CreateObject());
         cJSON_AddNumberToObject(sreq.get(), "id", sid);
@@ -255,53 +261,18 @@ bool HaWsProtocol::send_fetch_energy_day_stats(int day_offset, const std::vector
         cJSON_AddStringToObject(units, "volume", "m\xC2\xB3");
         cJSON_AddItemToObject(sreq.get(), "units", units);
 
-        return send_json_obj(sreq.get()) ? sid : -1;
+        if (!send_json_obj(sreq.get())) return -1;
+        track(sid, kind);
+        return sid;
     };
 
-    energy_hourly_req_id_ = send_stats_req("hour");
-    energy_daily_req_id_ = send_stats_req("day");
-    return energy_hourly_req_id_ > 0 && energy_daily_req_id_ > 0;
-}
-
-bool HaWsProtocol::send_fetch_calendar_events(const std::vector<std::string>& calendar_ids) {
-    if (state_.load() != HaConnState::Connected || calendar_ids.empty()) return false;
-
-    std::tm tm_loc = app::util::local_time_now();
-    tm_loc.tm_hour = 0;
-    tm_loc.tm_min = 0;
-    tm_loc.tm_sec = 0;
-    const std::time_t t_start = std::mktime(&tm_loc);
-    const std::time_t t_end = t_start + 14 * 24 * 3600;
-
-    const int id = next_id_.fetch_add(1);
-    JsonPtr msg(cJSON_CreateObject());
-    cJSON_AddNumberToObject(msg.get(), "id", id);
-    cJSON_AddStringToObject(msg.get(), "type", "call_service");
-    cJSON_AddStringToObject(msg.get(), "domain", "calendar");
-    cJSON_AddStringToObject(msg.get(), "service", "get_events");
-    cJSON_AddBoolToObject(msg.get(), "return_response", 1);
-
-    cJSON* target = cJSON_CreateObject();
-    cJSON* eids = cJSON_CreateArray();
-    for (const auto& cid : calendar_ids) cJSON_AddItemToArray(eids, cJSON_CreateString(cid.c_str()));
-    cJSON_AddItemToObject(target, "entity_id", eids);
-    cJSON_AddItemToObject(msg.get(), "target", target);
-
-    cJSON* sdata = cJSON_CreateObject();
-    cJSON_AddStringToObject(sdata, "start_date_time", to_utc_iso(t_start).c_str());
-    cJSON_AddStringToObject(sdata, "end_date_time", to_utc_iso(t_end).c_str());
-    cJSON_AddItemToObject(msg.get(), "service_data", sdata);
-
-    if (send_json_obj(msg.get())) {
-        calendar_req_id_ = id;
-        return true;
-    }
-    return false;
+    const int hourly_id = send_stats_req("hour", ReqKind::EnergyHourly);
+    const int daily_id = send_stats_req("day", ReqKind::EnergyDaily);
+    return hourly_id > 0 && daily_id > 0;
 }
 
 bool HaWsProtocol::send_fetch_entity_history(const std::string& entity_id) {
     if (state_.load() != HaConnState::Connected || entity_id.empty()) return false;
-    history_entity_id_ = entity_id;
 
     const std::time_t now = std::time(nullptr);
     const std::time_t start = now - 24 * 3600;
@@ -320,16 +291,14 @@ bool HaWsProtocol::send_fetch_entity_history(const std::string& entity_id) {
     cJSON_AddItemToArray(eids, cJSON_CreateString(entity_id.c_str()));
     cJSON_AddItemToObject(msg.get(), "entity_ids", eids);
 
-    if (send_json_obj(msg.get())) {
-        history_req_id_ = id;
-        return true;
-    }
-    return false;
+    if (!send_json_obj(msg.get())) return false;
+    track(id, ReqKind::History, entity_id);
+    return true;
 }
 
 bool HaWsProtocol::send_subscribe_state_changed() {
     if (state_.load() != HaConnState::Connected) return false;
-    return send_simple_cmd("subscribe_events", "event_type", "state_changed") > 0;
+    return send_simple_cmd("subscribe_events", ReqKind::Subscribe, "event_type", "state_changed") > 0;
 }
 
 bool HaWsProtocol::send_call_service(
@@ -378,89 +347,166 @@ void HaWsProtocol::dispatch_root(::cJSON* raw_root) {
     const std::string t = json_str(root.get(), "type");
     if (t == "auth_required") {
         state_.store(HaConnState::Authenticating);
-        if (on_conn_) on_conn_(HaConnState::Authenticating, i18n::kConnAuthenticating);
+        if (callbacks_.on_conn) callbacks_.on_conn(HaConnState::Authenticating, i18n::kConnAuthenticating);
         JsonPtr auth(cJSON_CreateObject());
         cJSON_AddStringToObject(auth.get(), "type", "auth");
         cJSON_AddStringToObject(auth.get(), "access_token", token_.c_str());
         send_json_obj(auth.get());
     } else if (t == "auth_ok") {
         state_.store(HaConnState::Connected);
-        if (on_conn_) on_conn_(HaConnState::Connected, i18n::kConnConnected);
+        if (callbacks_.on_conn) callbacks_.on_conn(HaConnState::Connected, i18n::kConnConnected);
     } else if (t == "auth_invalid") {
         state_.store(HaConnState::Error);
-        if (on_conn_) on_conn_(HaConnState::Error, i18n::kConnInvalidToken);
+        if (callbacks_.on_conn) callbacks_.on_conn(HaConnState::Error, i18n::kConnInvalidToken);
     } else if (t == "result") {
         handle_result(root.get());
-    } else if (t == "event" && on_state_) {
+    } else if (t == "event" && callbacks_.on_state) {
         cJSON* ev = cJSON_GetObjectItemCaseSensitive(root.get(), "event");
         cJSON* data = ev ? cJSON_GetObjectItemCaseSensitive(ev, "data") : nullptr;
         cJSON* ns = data ? cJSON_GetObjectItemCaseSensitive(data, "new_state") : nullptr;
         if (ns) {
             auto upd = parse_entity_obj(ns);
-            if (!upd.entity_id.empty()) on_state_(upd);
+            if (!upd.entity_id.empty() && app::parser::is_supported_domain(upd.entity_id)) {
+                callbacks_.on_state(upd);
+            }
         }
     }
 }
 
 void HaWsProtocol::handle_result(cJSON* root) {
-    const cJSON* success_item = cJSON_GetObjectItemCaseSensitive(root, "success");
-    if (cJSON_IsFalse(success_item)) return;
-
     const cJSON* id_item = cJSON_GetObjectItemCaseSensitive(root, "id");
     const int msg_id = cJSON_IsNumber(id_item) ? id_item->valueint : -1;
+    const cJSON* success_item = cJSON_GetObjectItemCaseSensitive(root, "success");
+    if (cJSON_IsFalse(success_item)) {
+        const std::string detail = json_str(root, "error");
+        handle_failed_result(msg_id, detail.empty() ? std::string("request failed") : detail);
+        return;
+    }
+
+    auto it = pending_.find(msg_id);
+    if (it == pending_.end()) return;
+    const PendingRequest req = it->second;
+    pending_.erase(it);
     cJSON* res = cJSON_GetObjectItemCaseSensitive(root, "result");
 
-    if (msg_id == daily_forecast_req_id_ || msg_id == hourly_forecast_req_id_) {
-        handle_forecast_result(res, msg_id == hourly_forecast_req_id_);
-        return;
+    switch (req.kind) {
+        case ReqKind::ForecastDaily:
+        case ReqKind::ForecastHourly:
+            handle_forecast_result(res, req.kind == ReqKind::ForecastHourly, req.context);
+            return;
+        case ReqKind::EnergyPrefs:
+            handle_energy_prefs_result(res);
+            return;
+        case ReqKind::EnergyHourly:
+        case ReqKind::EnergyDaily:
+            handle_energy_stats_result(res, req.kind == ReqKind::EnergyHourly);
+            return;
+        case ReqKind::History:
+            handle_history_result(res, req.context);
+            return;
+        case ReqKind::Subscribe:
+            return;
+        case ReqKind::Areas:
+        case ReqKind::Devices:
+        case ReqKind::Entities:
+            if (cJSON_IsArray(res)) handle_registry_result(req.kind, res);
+            else handle_failed_result(msg_id, "registry result is not an array");
+            return;
+        case ReqKind::GetStates:
+            if (!cJSON_IsArray(res) || !callbacks_.on_state) {
+                states_received_ = true;
+                return;
+            }
+            states_received_ = true;
+            pending_states_.clear();
+            pending_states_idx_ = 0;
+            {
+                cJSON* item = nullptr;
+                cJSON_ArrayForEach(item, res) {
+                    const std::string eid = json_str(item, "entity_id");
+                    if (eid.empty() || !app::parser::is_supported_domain(eid)) {
+                        continue;
+                    }
+                    auto upd = parse_entity_obj(item);
+                    if (!upd.entity_id.empty()) {
+                        pending_states_.push_back(std::move(upd));
+                    }
+                }
+            }
+            pump_pending_states(40);
+            return;
     }
-    if (msg_id == energy_prefs_req_id_) {
-        handle_energy_prefs_result(res);
-        return;
-    }
-    if (msg_id == energy_hourly_req_id_ || msg_id == energy_daily_req_id_) {
-        handle_energy_stats_result(res, msg_id == energy_hourly_req_id_);
-        return;
-    }
-    if (msg_id == calendar_req_id_) {
-        handle_calendar_result(res);
-        return;
-    }
-    if (msg_id == history_req_id_) {
-        handle_history_result(res);
-        return;
-    }
-    if (!cJSON_IsArray(res)) return;
+}
 
-    if (msg_id == areas_req_id_ || msg_id == devices_req_id_ || msg_id == entities_req_id_) {
-        handle_registry_result(msg_id, res);
-    } else if (msg_id == get_states_req_id_ && on_state_) {
-        states_received_ = true;
-        pending_states_.clear();
-        pending_states_idx_ = 0;
-        cJSON* item = nullptr;
-        cJSON_ArrayForEach(item, res) {
-            const std::string eid = json_str(item, "entity_id");
-            if (eid.empty() || !is_supported_domain(eid)) {
-                continue;
+void HaWsProtocol::handle_failed_result(int msg_id, const std::string& detail) {
+    if (callbacks_.on_error) callbacks_.on_error(msg_id, detail);
+
+    auto it = pending_.find(msg_id);
+    if (it == pending_.end()) return;
+    const PendingRequest req = it->second;
+    pending_.erase(it);
+
+    switch (req.kind) {
+        case ReqKind::GetStates:
+            states_received_ = true;
+            break;
+        case ReqKind::Areas:
+            areas_done_ = true;
+            {
+                const int id = send_simple_cmd("config/device_registry/list", ReqKind::Devices);
+                if (id <= 0) {
+                    devices_done_ = entities_done_ = true;
+                    try_emit_registry();
+                }
             }
-            auto upd = parse_entity_obj(item);
-            if (!upd.entity_id.empty()) {
-                pending_states_.push_back(std::move(upd));
+            break;
+        case ReqKind::Devices:
+            devices_done_ = true;
+            {
+                const int id = send_simple_cmd("config/entity_registry/list", ReqKind::Entities);
+                if (id <= 0) {
+                    entities_done_ = true;
+                    try_emit_registry();
+                }
             }
-        }
-        pump_pending_states(40);
+            break;
+        case ReqKind::Entities:
+            entities_done_ = true;
+            try_emit_registry();
+            break;
+        case ReqKind::EnergyHourly:
+            energy_hourly_done_ = true;
+            emit_energy_stats_if_done();
+            break;
+        case ReqKind::EnergyDaily:
+            energy_daily_done_ = true;
+            emit_energy_stats_if_done();
+            break;
+        case ReqKind::History:
+            if (callbacks_.on_history) callbacks_.on_history(req.context, {});
+            break;
+        case ReqKind::ForecastDaily:
+        case ReqKind::ForecastHourly:
+        case ReqKind::EnergyPrefs:
+        case ReqKind::Subscribe:
+            break;
     }
 }
 
 bool HaWsProtocol::pump_pending_states(int max_items) {
-    if (pending_states_.empty() || !on_state_) {
+    if (pending_states_.empty() || !callbacks_.on_state) {
         return false;
     }
+    // Time budget: never monopolize the UI thread while replaying the initial snapshot.
+    const auto start = std::chrono::steady_clock::now();
     int count = 0;
     while (pending_states_idx_ < pending_states_.size() && count < max_items) {
-        on_state_(pending_states_[pending_states_idx_++]);
+        callbacks_.on_state(pending_states_[pending_states_idx_++]);
         ++count;
+        if ((count & 3) == 0 &&
+            std::chrono::steady_clock::now() - start > std::chrono::milliseconds(6)) {
+            break;
+        }
     }
     if (pending_states_idx_ >= pending_states_.size()) {
         pending_states_.clear();
@@ -484,10 +530,10 @@ IHaClient::HaLoadProgress HaWsProtocol::load_progress() const {
     return IHaClient::HaLoadProgress{0, 0, reg_done, states_received_, false};
 }
 
-void HaWsProtocol::handle_forecast_result(cJSON* res, bool is_hourly) {
-    if (!cJSON_IsObject(res) || !on_forecast_) return;
+void HaWsProtocol::handle_forecast_result(cJSON* res, bool is_hourly, const std::string& entity_id) {
+    if (!cJSON_IsObject(res) || !callbacks_.on_forecast) return;
     cJSON* resp = cJSON_GetObjectItemCaseSensitive(res, "response");
-    cJSON* wobj = resp ? cJSON_GetObjectItemCaseSensitive(resp, forecast_entity_id_.c_str()) : nullptr;
+    cJSON* wobj = resp ? cJSON_GetObjectItemCaseSensitive(resp, entity_id.c_str()) : nullptr;
     cJSON* arr  = wobj ? cJSON_GetObjectItemCaseSensitive(wobj, "forecast") : nullptr;
     if (!cJSON_IsArray(arr)) return;
 
@@ -506,11 +552,11 @@ void HaWsProtocol::handle_forecast_result(cJSON* res, bool is_hourly) {
         if (auto v = app::util::json_opt_float(item, "humidity")) { e.has_humidity = true; e.humidity = *v; }
         entries.push_back(std::move(e));
     }
-    on_forecast_(forecast_entity_id_, is_hourly, entries);
+    callbacks_.on_forecast(entity_id, is_hourly, entries);
 }
 
 void HaWsProtocol::handle_energy_prefs_result(cJSON* res) {
-    if (!cJSON_IsObject(res) || !on_energy_prefs_) return;
+    if (!cJSON_IsObject(res) || !callbacks_.on_energy_prefs) return;
     std::vector<HaEnergyMeterDef> meters;
 
     auto add_meter = [&](cJSON* obj, const char* id_key, bool is_water) {
@@ -556,7 +602,7 @@ void HaWsProtocol::handle_energy_prefs_result(cJSON* res) {
         cJSON* d = nullptr;
         cJSON_ArrayForEach(d, devs) add_meter(d, "stat_consumption", false);
     }
-    on_energy_prefs_(meters);
+    callbacks_.on_energy_prefs(meters);
 }
 
 void HaWsProtocol::handle_energy_stats_result(cJSON* res, bool is_hourly) {
@@ -592,7 +638,7 @@ void HaWsProtocol::handle_energy_stats_result(cJSON* res, bool is_hourly) {
                     ++bucket_count;
                 }
             }
-            if (bucket_count >= 2) {
+            if (bucket_count >= 1) {
                 st.has_hourly = true;
                 st.has_data = true;
                 st.daily_total = sum_h;
@@ -619,50 +665,25 @@ void HaWsProtocol::handle_energy_stats_result(cJSON* res, bool is_hourly) {
 
     if (is_hourly) energy_hourly_done_ = true;
     else energy_daily_done_ = true;
-
-    if (energy_hourly_done_ && energy_daily_done_ && on_energy_stats_) {
-        std::vector<HaEnergyDayStat> out;
-        out.reserve(energy_stat_ids_.size());
-        for (const auto& id : energy_stat_ids_) {
-            auto it = energy_pending_.find(id);
-            if (it != energy_pending_.end()) out.push_back(it->second);
-        }
-        on_energy_stats_(energy_day_offset_, out);
-    }
+    emit_energy_stats_if_done();
 }
 
-void HaWsProtocol::handle_calendar_result(cJSON* res) {
-    if (!cJSON_IsObject(res) || !on_calendar_events_) return;
-    cJSON* resp = cJSON_GetObjectItemCaseSensitive(res, "response");
-    if (!cJSON_IsObject(resp)) return;
-
-    std::vector<HaCalendarEvent> events;
-    cJSON* cal_obj = nullptr;
-    cJSON_ArrayForEach(cal_obj, resp) {
-        if (!cal_obj->string || !cJSON_IsObject(cal_obj)) continue;
-        const std::string cal_id = cal_obj->string;
-        cJSON* arr = cJSON_GetObjectItemCaseSensitive(cal_obj, "events");
-        if (!cJSON_IsArray(arr)) continue;
-        cJSON* ev = nullptr;
-        cJSON_ArrayForEach(ev, arr) {
-            HaCalendarEvent e;
-            e.calendar_id = cal_id;
-            e.summary = json_str(ev, "summary");
-            e.start = json_str(ev, "start");
-            e.end = json_str(ev, "end");
-            e.location = json_str(ev, "location");
-            e.all_day = (!e.start.empty() && e.start.find('T') == std::string::npos);
-            if (!e.summary.empty()) events.push_back(std::move(e));
-        }
+void HaWsProtocol::emit_energy_stats_if_done() {
+    if (!(energy_hourly_done_ && energy_daily_done_) || !callbacks_.on_energy_stats) return;
+    std::vector<HaEnergyDayStat> out;
+    out.reserve(energy_stat_ids_.size());
+    for (const auto& id : energy_stat_ids_) {
+        auto it = energy_pending_.find(id);
+        if (it != energy_pending_.end()) out.push_back(it->second);
     }
-    on_calendar_events_(events);
+    callbacks_.on_energy_stats(energy_day_offset_, out);
 }
 
-void HaWsProtocol::handle_history_result(cJSON* res) {
-    if (!on_history_) return;
+void HaWsProtocol::handle_history_result(cJSON* res, const std::string& entity_id) {
+    if (!callbacks_.on_history) return;
     std::vector<HaHistoryPoint> pts;
     if (cJSON_IsObject(res)) {
-        cJSON* arr = cJSON_GetObjectItemCaseSensitive(res, history_entity_id_.c_str());
+        cJSON* arr = cJSON_GetObjectItemCaseSensitive(res, entity_id.c_str());
         if (cJSON_IsArray(arr)) {
             cJSON* item = nullptr;
             cJSON_ArrayForEach(item, arr) {
@@ -675,11 +696,11 @@ void HaWsProtocol::handle_history_result(cJSON* res) {
             }
         }
     }
-    on_history_(history_entity_id_, pts);
+    callbacks_.on_history(entity_id, pts);
 }
 
-void HaWsProtocol::handle_registry_result(int msg_id, cJSON* res) {
-    if (msg_id == areas_req_id_) {
+void HaWsProtocol::handle_registry_result(ReqKind kind, cJSON* res) {
+    if (kind == ReqKind::Areas) {
         cJSON* item = nullptr;
         cJSON_ArrayForEach(item, res) {
             const auto aid = json_str(item, "area_id");
@@ -687,8 +708,11 @@ void HaWsProtocol::handle_registry_result(int msg_id, cJSON* res) {
             if (!aid.empty()) areas_cache_.push_back(HaAreaInfo{aid, name.empty() ? aid : name});
         }
         areas_done_ = true;
-        devices_req_id_ = send_simple_cmd("config/device_registry/list");
-    } else if (msg_id == devices_req_id_) {
+        const int id = send_simple_cmd("config/device_registry/list", ReqKind::Devices);
+        if (id <= 0) {
+            devices_done_ = entities_done_ = true;
+        }
+    } else if (kind == ReqKind::Devices) {
         cJSON* item = nullptr;
         cJSON_ArrayForEach(item, res) {
             const auto did = json_str(item, "id");
@@ -696,12 +720,15 @@ void HaWsProtocol::handle_registry_result(int msg_id, cJSON* res) {
             if (!did.empty() && !aid.empty()) device_to_area_[did] = aid;
         }
         devices_done_ = true;
-        entities_req_id_ = send_simple_cmd("config/entity_registry/list");
-    } else if (msg_id == entities_req_id_) {
+        const int id = send_simple_cmd("config/entity_registry/list", ReqKind::Entities);
+        if (id <= 0) {
+            entities_done_ = true;
+        }
+    } else if (kind == ReqKind::Entities) {
         cJSON* item = nullptr;
         cJSON_ArrayForEach(item, res) {
             const auto eid = json_str(item, "entity_id");
-            if (eid.empty() || !is_supported_domain(eid)) continue;
+            if (eid.empty() || !app::parser::is_supported_domain(eid)) continue;
             const auto aid = json_str(item, "area_id");
             const auto did = json_str(item, "device_id");
             const auto hidden_by = json_str(item, "hidden_by");
@@ -720,7 +747,7 @@ void HaWsProtocol::handle_registry_result(int msg_id, cJSON* res) {
 }
 
 void HaWsProtocol::try_emit_registry() {
-    if (!(areas_done_ && devices_done_ && entities_done_) || !on_registry_) return;
+    if (!(areas_done_ && devices_done_ && entities_done_) || !callbacks_.on_registry) return;
 
     std::unordered_map<std::string, std::string> resolved;
     for (const auto& [eid, aid] : entity_direct_area_) {
@@ -733,7 +760,7 @@ void HaWsProtocol::try_emit_registry() {
             resolved[eid] = it->second;
         }
     }
-    on_registry_(areas_cache_, resolved, entity_ha_hidden_);
+    callbacks_.on_registry(areas_cache_, resolved, entity_ha_hidden_);
 }
 
 } // namespace ha

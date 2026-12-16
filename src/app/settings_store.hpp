@@ -60,6 +60,19 @@ public:
 /** @brief Serialize PersistedSettings to a JSON string (returns empty string on failure). */
 [[nodiscard]] std::string serialize_settings_json(const PersistedSettings& settings);
 
+/** @brief Outcome of reading a settings backup file. */
+enum class SettingsBackupRead {
+    Ok = 0,
+    IoError,
+    InvalidFormat
+};
+
+/** @brief Write a JSON backup file and flush it to disk (atomic temp+rename). */
+bool write_settings_backup(const std::string& path, const PersistedSettings& settings);
+
+/** @brief Read and strictly validate a JSON backup file. */
+SettingsBackupRead read_settings_backup(const std::string& path, PersistedSettings& out);
+
 /**
  * @brief JSON file-backed implementation of ISettingsStore.
  *

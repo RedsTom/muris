@@ -7,6 +7,10 @@
 #include <fstream>
 #include <sstream>
 
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
 namespace app {
 
 PersistedSettings deserialize_settings_json(const std::string& json_text) {
@@ -156,11 +160,17 @@ bool SettingsStore::save(const PersistedSettings& settings) const {
     const std::string tmp_path = file_path_ + ".tmp";
     bool write_ok = false;
     {
-        std::ofstream out(tmp_path, std::ios::trunc);
-        if (out.is_open()) {
-            out << text;
-            out.flush();
-            write_ok = out.good();
+        std::FILE* f = std::fopen(tmp_path.c_str(), "wb");
+        if (f) {
+            const std::size_t written = std::fwrite(text.data(), 1, text.size(), f);
+            const bool flushed = (std::fflush(f) == 0);
+#if !defined(_WIN32)
+            const bool synced = (fsync(fileno(f)) == 0);
+#else
+            const bool synced = true;
+#endif
+            const int closed = std::fclose(f);
+            write_ok = (written == text.size()) && flushed && synced && (closed == 0);
         }
     }
 
@@ -169,13 +179,37 @@ bool SettingsStore::save(const PersistedSettings& settings) const {
         return false;
     }
 
-    // On Windows, std::rename fails if the target already exists.
+#if defined(_WIN32)
+    // Windows std::rename fails when the target exists: remove it first.
     std::remove(file_path_.c_str());
+#endif
+    // POSIX rename() atomically replaces the target.
     if (std::rename(tmp_path.c_str(), file_path_.c_str()) != 0) {
         std::remove(tmp_path.c_str());
         return false;
     }
     return true;
+}
+
+bool write_settings_backup(const std::string& path, const PersistedSettings& settings) {
+    const std::string json = serialize_settings_json(settings);
+    if (json.empty()) return false;
+    std::FILE* f = std::fopen(path.c_str(), "wb");
+    if (!f) return false;
+    const std::size_t written = std::fwrite(json.data(), 1, json.size(), f);
+    const bool flushed = (std::fflush(f) == 0);
+    const int rc = std::fclose(f);
+    return written == json.size() && flushed && rc == 0;
+}
+
+SettingsBackupRead read_settings_backup(const std::string& path, PersistedSettings& out) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in.is_open()) return SettingsBackupRead::IoError;
+    std::ostringstream ss;
+    ss << in.rdbuf();
+    if (!in.good() && !in.eof()) return SettingsBackupRead::IoError;
+    if (!deserialize_settings_json_strict(ss.str(), out)) return SettingsBackupRead::InvalidFormat;
+    return SettingsBackupRead::Ok;
 }
 
 } // namespace app

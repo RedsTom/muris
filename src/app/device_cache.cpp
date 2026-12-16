@@ -61,9 +61,14 @@ std::string serialize_device_cache(const DeviceCacheSnapshot& snap) {
         if (l.supports_color_temp) {
             cJSON_AddBoolToObject(o, "sc", true);
             cJSON_AddNumberToObject(o, "ct", l.color_temp_kelvin);
+            cJSON_AddNumberToObject(o, "mink", l.min_kelvin);
+            cJSON_AddNumberToObject(o, "maxk", l.max_kelvin);
         }
         if (l.supports_rgb) {
             cJSON_AddBoolToObject(o, "sr", true);
+            cJSON_AddNumberToObject(o, "rgb_r", l.rgb_r);
+            cJSON_AddNumberToObject(o, "rgb_g", l.rgb_g);
+            cJSON_AddNumberToObject(o, "rgb_b", l.rgb_b);
         }
         cJSON_AddItemToArray(lights_arr, o);
     }
@@ -108,7 +113,18 @@ std::string serialize_device_cache(const DeviceCacheSnapshot& snap) {
         if (!c.area_id.empty()) cJSON_AddStringToObject(o, "a", c.area_id.c_str());
         cJSON_AddNumberToObject(o, "ct", c.current_temp);
         cJSON_AddNumberToObject(o, "tt", c.target_temp);
+        cJSON_AddNumberToObject(o, "mint", c.min_temp);
+        cJSON_AddNumberToObject(o, "maxt", c.max_temp);
         if (!c.hvac_mode.empty()) cJSON_AddStringToObject(o, "m", c.hvac_mode.c_str());
+        if (!c.preset_mode.empty()) cJSON_AddStringToObject(o, "pm", c.preset_mode.c_str());
+        if (!c.hvac_modes.empty()) {
+            auto* hm = cJSON_AddArrayToObject(o, "hms");
+            for (const auto& m : c.hvac_modes) cJSON_AddItemToArray(hm, cJSON_CreateString(m.c_str()));
+        }
+        if (!c.preset_modes.empty()) {
+            auto* pm = cJSON_AddArrayToObject(o, "pms");
+            for (const auto& p : c.preset_modes) cJSON_AddItemToArray(pm, cJSON_CreateString(p.c_str()));
+        }
         cJSON_AddItemToArray(cl_arr, o);
     }
 
@@ -163,6 +179,8 @@ bool deserialize_device_cache(const std::string& json_text, DeviceCacheSnapshot&
 
     util::JsonPtr root(cJSON_Parse(json_text.c_str()));
     if (!root || !cJSON_IsObject(root.get())) return false;
+    const cJSON* version = cJSON_GetObjectItemCaseSensitive(root.get(), "v");
+    if (!cJSON_IsNumber(version) || version->valueint != 1) return false;
 
     if (const cJSON* arr = cJSON_GetObjectItemCaseSensitive(root.get(), "areas"); cJSON_IsArray(arr)) {
         const cJSON* item = nullptr;
@@ -197,7 +215,12 @@ bool deserialize_device_cache(const std::string& json_text, DeviceCacheSnapshot&
             e.brightness_pct = static_cast<int>(util::json_num(item, "b", e.is_on ? 100.0 : 0.0));
             e.supports_color_temp = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "sc"));
             e.color_temp_kelvin = static_cast<int>(util::json_num(item, "ct", 3500.0));
+            e.min_kelvin = static_cast<int>(util::json_num(item, "mink", 2200.0));
+            e.max_kelvin = static_cast<int>(util::json_num(item, "maxk", 6500.0));
             e.supports_rgb = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "sr"));
+            e.rgb_r = static_cast<uint8_t>(util::json_num(item, "rgb_r", 255.0));
+            e.rgb_g = static_cast<uint8_t>(util::json_num(item, "rgb_g", 255.0));
+            e.rgb_b = static_cast<uint8_t>(util::json_num(item, "rgb_b", 255.0));
             out.lights.push_back(std::move(e));
         }
     }
@@ -253,7 +276,20 @@ bool deserialize_device_cache(const std::string& json_text, DeviceCacheSnapshot&
             e.area_id = util::json_str(item, "a", kUnassignedAreaId);
             e.current_temp = static_cast<float>(util::json_num(item, "ct", 20.0));
             e.target_temp = static_cast<float>(util::json_num(item, "tt", 20.0));
+            e.min_temp = static_cast<float>(util::json_num(item, "mint", 15.0));
+            e.max_temp = static_cast<float>(util::json_num(item, "maxt", 26.0));
             e.hvac_mode = util::json_str(item, "m", "off");
+            e.preset_mode = util::json_str(item, "pm");
+            auto read_list = [&](const char* key, std::vector<std::string>& out_vec) {
+                if (const cJSON* arr = cJSON_GetObjectItemCaseSensitive(item, key); cJSON_IsArray(arr)) {
+                    const cJSON* it = nullptr;
+                    cJSON_ArrayForEach(it, arr) {
+                        if (cJSON_IsString(it) && it->valuestring) out_vec.emplace_back(it->valuestring);
+                    }
+                }
+            };
+            read_list("hms", e.hvac_modes);
+            read_list("pms", e.preset_modes);
             out.climates.push_back(std::move(e));
         }
     }

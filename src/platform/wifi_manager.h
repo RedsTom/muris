@@ -23,7 +23,14 @@ struct WifiNetwork {
  */
 class IWifiManager {
 public:
-    using ScanCallback   = std::function<void(const std::vector<WifiNetwork>& networks, const std::string& status)>;
+    /**
+     * @brief Scan outcome callback.
+     *
+     * @param failed   true when the scan could not run (radio error, adapter missing).
+     * @param networks discovered access points (empty when empty or failed).
+     * @param message  informational detail for UI/logs.
+     */
+    using ScanCallback   = std::function<void(bool failed, const std::vector<WifiNetwork>& networks, const std::string& message)>;
     using StatusCallback = std::function<void(bool connected, const std::string& message)>;
     using IpCallback     = std::function<void(const std::string& ip)>;
     /** @brief Associated-link quality from the radio: -1 if not associated, otherwise 0..100. */

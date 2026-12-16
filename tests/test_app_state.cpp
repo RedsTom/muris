@@ -180,10 +180,86 @@ TEST_CASE(app_state_settings_persist_and_queries) {
     CHECK_EQ(state.effective_target_brightness(12), 50);
     CHECK_EQ(state.effective_target_brightness(23), 10);
 
-    // PIN persistence.
+    // PIN persistence with validation (digits only, 4..8).
+    state.set_settings_pin("12");
+    CHECK(!state.has_settings_pin());
+    state.set_settings_pin("abcd");
+    CHECK(!state.has_settings_pin());
+    state.set_settings_pin("123456789");
+    CHECK(!state.has_settings_pin());
     state.set_settings_pin("1234");
     CHECK(state.has_settings_pin());
     CHECK(state.verify_settings_pin("1234"));
     CHECK(!state.verify_settings_pin("0000"));
     CHECK_EQ(store.stored.settings_pin, std::string("1234"));
+    state.set_settings_pin("");
+    CHECK(!state.has_settings_pin());
+
+    // consume_dirty returns pending flags and clears them.
+    state.set_entity_hidden("light.kitchen", true);
+    const AppState::DirtyFlags f = state.consume_dirty();
+    CHECK(f.structure);
+    CHECK(f.energy);
+    CHECK(f.values);
+    CHECK(!state.is_structure_dirty());
+    CHECK(!state.is_energy_dirty());
+}
+
+TEST_CASE(app_state_commands_rollback_when_offline) {
+    test::MockHaClient client;
+    MemorySettingsStore store;
+    MemoryCacheStore cache;
+    AppState state(client, &store, &cache);
+    state.on_ha_conn(ha::HaConnState::Connected, "ok");
+
+    ha::HaEntityUpdate light;
+    light.entity_id = "light.kitchen";
+    light.state = "on";
+    light.attributes_json = "{\"friendly_name\":\"Kitchen light\"}";
+    state.on_ha_entity(light);
+    CHECK(state.find_light("light.kitchen")->is_on);
+
+    // Disconnected: optimistic state must not change.
+    state.on_ha_conn(ha::HaConnState::Disconnected, "offline");
+    state.toggle_light("light.kitchen");
+    CHECK(state.find_light("light.kitchen")->is_on);
+
+    // Connected but call_service fails: state rolls back.
+    state.on_ha_conn(ha::HaConnState::Connected, "ok");
+    client.fail_services = true;
+    state.toggle_light("light.kitchen");
+    CHECK(state.find_light("light.kitchen")->is_on);
+
+    client.fail_services = false;
+    state.toggle_light("light.kitchen");
+    CHECK(!state.find_light("light.kitchen")->is_on);
+}
+
+TEST_CASE(app_state_cache_keeps_raw_names_and_custom_name_reset) {
+    test::MockHaClient client;
+    MemorySettingsStore store;
+    MemoryCacheStore cache;
+    {
+        AppState state(client, &store, &cache);
+        state.on_ha_conn(ha::HaConnState::Connected, "ok");
+        ha::HaEntityUpdate light;
+        light.entity_id = "light.kitchen";
+        light.state = "on";
+        light.attributes_json = "{\"friendly_name\":\"Kitchen light\"}";
+        state.on_ha_entity(light);
+        state.set_custom_name("light.kitchen", "Cuisine");
+        state.save_cache_if_ready();
+        CHECK(cache.raw.find("Kitchen light") != std::string::npos);
+        CHECK(cache.raw.find("Cuisine") == std::string::npos);
+    }
+    // New session from cache: custom name applies, then resetting it restores HA name.
+    {
+        MemorySettingsStore store2;
+        store2.stored.custom_names["light.kitchen"] = "Cuisine";
+        AppState state(client, &store2, &cache);
+        CHECK(state.find_light("light.kitchen") != nullptr);
+        CHECK_EQ(state.find_light("light.kitchen")->name, std::string("Cuisine"));
+        state.set_custom_name("light.kitchen", "");
+        CHECK_EQ(state.find_light("light.kitchen")->name, std::string("Kitchen light"));
+    }
 }

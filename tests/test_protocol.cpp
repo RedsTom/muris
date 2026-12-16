@@ -14,10 +14,10 @@ TEST_CASE(ws_auth_handshake) {
 
     int conn_calls = 0;
     HaConnState last_state = HaConnState::Disconnected;
-    proto.set_callbacks(
-        [](const HaEntityUpdate&) {},
-        [&](HaConnState st, const std::string&) { ++conn_calls; last_state = st; }
-    );
+    IHaClient::Callbacks cb;
+    cb.on_state = [](const HaEntityUpdate&) {};
+    cb.on_conn = [&](HaConnState st, const std::string&) { ++conn_calls; last_state = st; };
+    proto.set_callbacks(std::move(cb));
     proto.reset("tok-123");
 
     CHECK(!proto.send_get_states());
@@ -51,7 +51,9 @@ TEST_CASE(ws_get_states_and_state_changed) {
     HaWsProtocol proto([&](const std::string& s) { sent.push_back(s); return true; });
 
     std::vector<HaEntityUpdate> updates;
-    proto.set_callbacks([&](const HaEntityUpdate& u) { updates.push_back(u); }, nullptr);
+    IHaClient::Callbacks cb;
+    cb.on_state = [&](const HaEntityUpdate& u) { updates.push_back(u); };
+    proto.set_callbacks(std::move(cb));
     proto.reset("token");
     proto.set_conn_state(HaConnState::Connected);
 
@@ -98,18 +100,16 @@ TEST_CASE(ws_registry_chain) {
     std::vector<HaAreaInfo> areas;
     std::unordered_map<std::string, std::string> entity_to_area;
     std::unordered_set<std::string> hidden;
-    proto.set_callbacks(
-        nullptr,
-        nullptr,
-        [&](const std::vector<HaAreaInfo>& a,
+    IHaClient::Callbacks cb;
+    cb.on_registry = [&](const std::vector<HaAreaInfo>& a,
             const std::unordered_map<std::string, std::string>& e2a,
             const std::unordered_set<std::string>& h) {
             ++registry_calls;
             areas = a;
             entity_to_area = e2a;
             hidden = h;
-        }
-    );
+        };
+    proto.set_callbacks(std::move(cb));
     proto.reset("t");
     proto.set_conn_state(HaConnState::Connected);
     CHECK(proto.send_fetch_registries());
@@ -146,16 +146,13 @@ TEST_CASE(ws_forecast_result) {
     std::string got_entity;
     bool got_hourly = true;
     std::vector<HaForecastEntry> got_entries;
-    proto.set_callbacks(
-        nullptr,
-        nullptr,
-        nullptr,
-        [&](const std::string& entity_id, bool is_hourly, const std::vector<HaForecastEntry>& entries) {
+    IHaClient::Callbacks cb;
+    cb.on_forecast = [&](const std::string& entity_id, bool is_hourly, const std::vector<HaForecastEntry>& entries) {
             got_entity = entity_id;
             got_hourly = is_hourly;
             got_entries = entries;
-        }
-    );
+        };
+    proto.set_callbacks(std::move(cb));
     proto.reset("t");
     proto.set_conn_state(HaConnState::Connected);
     CHECK(proto.send_fetch_weather_forecast("weather.home"));
@@ -181,4 +178,57 @@ TEST_CASE(ws_forecast_result) {
     CHECK(got_hourly);
     CHECK_EQ(got_entries.size(), static_cast<std::size_t>(1));
     CHECK_EQ(got_entries[0].temp, 18.0f);
+}
+
+TEST_CASE(ws_event_filters_unsupported_domains) {
+    HaWsProtocol proto([](const std::string&) { return true; });
+    std::vector<HaEntityUpdate> updates;
+    IHaClient::Callbacks cb;
+    cb.on_state = [&](const HaEntityUpdate& u) { updates.push_back(u); };
+    proto.set_callbacks(std::move(cb));
+    proto.reset("t");
+    proto.set_conn_state(HaConnState::Connected);
+
+    proto.handle_message(
+        "{\"type\":\"event\",\"event\":{\"data\":{\"new_state\":"
+        "{\"entity_id\":\"media_player.tv\",\"state\":\"playing\",\"attributes\":{}}}}}");
+    CHECK(updates.empty());
+
+    proto.handle_message(
+        "{\"type\":\"event\",\"event\":{\"data\":{\"new_state\":"
+        "{\"entity_id\":\"light.kitchen\",\"state\":\"on\",\"attributes\":{}}}}}");
+    CHECK_EQ(updates.size(), static_cast<std::size_t>(1));
+}
+
+TEST_CASE(ws_failed_result_reports_error_and_finishes_energy) {
+    std::vector<std::string> sent;
+    HaWsProtocol proto([&](const std::string& s) { sent.push_back(s); return true; });
+    int error_calls = 0;
+    std::string error_detail;
+    std::vector<HaEnergyDayStat> got_stats;
+    int stats_calls = 0;
+    IHaClient::Callbacks cb;
+    cb.on_error = [&](int, const std::string& d) { ++error_calls; error_detail = d; };
+    cb.on_energy_stats = [&](int, const std::vector<HaEnergyDayStat>& s) { ++stats_calls; got_stats = s; };
+    proto.set_callbacks(std::move(cb));
+    proto.reset("t");
+    proto.set_conn_state(HaConnState::Connected);
+
+    CHECK(proto.send_fetch_energy_day_stats(0, {"sensor.energy"}));
+    // Both hourly and daily requests fail: loading must be cleared with empty stats.
+    proto.handle_message("{\"id\":1,\"type\":\"result\",\"success\":false,\"error\":{\"message\":\"boom\"}}");
+    proto.handle_message("{\"id\":2,\"type\":\"result\",\"success\":false}");
+    CHECK_EQ(error_calls, 2);
+    CHECK_EQ(stats_calls, 1);
+    CHECK_EQ(got_stats.size(), static_cast<std::size_t>(1));
+    CHECK(!got_stats[0].has_data);
+
+    // A failed registry request still advances the chain to the next registry.
+    CHECK(proto.send_fetch_registries());
+    const std::size_t before = sent.size();
+    proto.handle_message("{\"id\":3,\"type\":\"result\",\"success\":false}");
+    CHECK_EQ(error_calls, 3);
+    CHECK(sent.size() == before + 1);
+    CHECK(sent.back().find("config/device_registry/list") != std::string::npos);
+    (void)error_detail;
 }

@@ -15,13 +15,16 @@
 using namespace app;
 
 TEST_CASE(parser_map_weather) {
-    CHECK(parser::map_ha_weather("rainy").first == WeatherCondition::Rainy);
-    CHECK(parser::map_ha_weather("pouring").first == WeatherCondition::Rainy);
-    CHECK(parser::map_ha_weather("lightning").first == WeatherCondition::RainThunder);
-    CHECK(parser::map_ha_weather("snowy").first == WeatherCondition::Snowy);
-    CHECK(parser::map_ha_weather("cloudy").first == WeatherCondition::PartlyCloudy);
-    CHECK(parser::map_ha_weather("clear-night").second == i18n::kWeatherClearNight);
-    CHECK(parser::map_ha_weather("sunny").first == WeatherCondition::Sunny);
+    CHECK(parser::map_ha_weather("rainy") == WeatherCondition::Rainy);
+    CHECK(parser::map_ha_weather("pouring") == WeatherCondition::Rainy);
+    CHECK(parser::map_ha_weather("lightning") == WeatherCondition::RainThunder);
+    CHECK(parser::map_ha_weather("snowy") == WeatherCondition::Snowy);
+    CHECK(parser::map_ha_weather("cloudy") == WeatherCondition::PartlyCloudy);
+    CHECK(parser::map_ha_weather("clear-night") == WeatherCondition::Sunny);
+    CHECK(parser::map_ha_weather("sunny") == WeatherCondition::Sunny);
+    CHECK_EQ(std::string(weather_condition_label(WeatherCondition::RainThunder)), std::string(i18n::kWeatherStorm));
+    CHECK(parser::is_supported_domain("light.kitchen"));
+    CHECK(!parser::is_supported_domain("calendar.home"));
 }
 
 TEST_CASE(parser_upsert_light_and_binary_sensor) {

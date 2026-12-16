@@ -2,9 +2,11 @@
 
 #include "../platform/ha_client.h"
 #include "device_cache.hpp"
+#include "device_commands.hpp"
 #include "domain_types.hpp"
 #include "energy_manager.hpp"
 #include "i18n.hpp"
+#include "loading_status.hpp"
 #include "settings_store.hpp"
 #include "weather_manager.hpp"
 
@@ -29,12 +31,27 @@ namespace app {
  */
 class AppState {
 public:
+    using LoadingStatus = app::LoadingStatus;
+
+    /** @brief Dirty flags returned by consume_dirty() so the UI applies one consistent refresh. */
+    struct DirtyFlags {
+        bool structure = false;
+        bool devices_list = false;
+        bool weather = false;
+        bool energy = false;
+        bool history = false;
+        bool values = false;
+    };
+
     /** @brief Construct with an optional custom settings store (defaults to local JSON store). */
     explicit AppState(
         ha::IHaClient& client,
         ISettingsStore* store = nullptr,
         IDeviceCacheStore* cache_store = nullptr
     );
+
+    /** @brief Wire this state as the client's callback target (called by the constructor). */
+    void attach_client();
 
     /* Home Assistant ingestion callbacks */
     void on_ha_conn(ha::HaConnState new_state, const std::string& detail);
@@ -53,12 +70,11 @@ public:
     void on_energy_prefs(const std::vector<ha::HaEnergyMeterDef>& meters);
     void on_energy_stats(int day_offset, const std::vector<ha::HaEnergyDayStat>& stats);
     void shift_energy_day(int delta);
-    void on_calendar_events(const std::vector<ha::HaCalendarEvent>& events);
-    void request_calendar_events();
+    void on_request_error(int request_id, const std::string& detail);
     void on_entity_history(const std::string& entity_id, const std::vector<ha::HaHistoryPoint>& points);
     void request_sensor_history(const std::string& entity_id);
 
-    /* Optimistic device commands (dispatched to HA when connected) */
+    /* Optimistic device commands (rolled back when the service call cannot be sent) */
     void toggle_light(const std::string& entity_id);
     void set_light_brightness(const std::string& entity_id, int percent);
     void set_light_color_temp(const std::string& entity_id, int kelvin);
@@ -72,7 +88,7 @@ public:
     void set_climate_preset_mode(const std::string& entity_id, const std::string& preset);
     void send_alarm_command(const std::string& entity_id, const std::string& service, const std::string& code = {});
     void send_vacuum_command(const std::string& entity_id, const std::string& service);
-    void clean_vacuum_rooms(const std::string& entity_id, const std::vector<std::string>& rooms);
+    void clean_vacuum_rooms(const std::string& entity_id, const std::vector<std::string>& room_ids);
     void send_lock_command(const std::string& entity_id, bool lock);
 
     /* User preferences */
@@ -100,6 +116,7 @@ public:
 
     [[nodiscard]] bool has_settings_pin() const { return !settings_.settings_pin.empty(); }
     [[nodiscard]] bool verify_settings_pin(const std::string& pin) const { return pin == settings_.settings_pin; }
+    /** @brief Set or clear (empty string) the 4..8 digit PIN. Invalid values are ignored. */
     void set_settings_pin(const std::string& pin);
 
     [[nodiscard]] const std::string& ha_url() const { return settings_.ha_url; }
@@ -111,6 +128,8 @@ public:
 
     [[nodiscard]] const std::string& wifi_ssid() const { return settings_.wifi_ssid; }
     [[nodiscard]] const std::string& wifi_password() const { return settings_.wifi_password; }
+    /** @brief Look up the stored password for a saved Wi-Fi profile. */
+    [[nodiscard]] bool wifi_password_for(const std::string& ssid, std::string& out) const;
     void set_wifi_credentials(const std::string& ssid, const std::string& password);
     [[nodiscard]] const std::vector<WifiProfile>& wifi_profiles() const { return settings_.wifi_profiles; }
     void add_or_update_wifi_profile(const std::string& ssid, const std::string& password);
@@ -137,10 +156,6 @@ public:
     [[nodiscard]] int open_binary_sensor_count() const;
     [[nodiscard]] int alert_binary_sensor_count() const;
     [[nodiscard]] std::string area_name(const std::string& area_id) const;
-    struct LoadingStatus {
-        int percent = 0; // 0..100
-        std::string label;
-    };
 
     [[nodiscard]] ha::HaConnState conn_state() const { return conn_state_; }
     [[nodiscard]] ha::IHaClient::HaLoadProgress ha_load_progress() const { return client_.load_progress(); }
@@ -153,6 +168,10 @@ public:
     /** @brief Resolve indoor temperature (configured sensor, or average of indoor sensors / first thermostat). */
     [[nodiscard]] std::optional<float> resolve_indoor_temp() const;
 
+    /**
+     * @brief Find helpers return pointers into internal vectors. They stay valid
+     * until the next ingestion call that inserts a new entity (vector reallocation).
+     */
     [[nodiscard]] const LightEntity* find_light(const std::string& entity_id) const;
     [[nodiscard]] const CoverEntity* find_cover(const std::string& entity_id) const;
     [[nodiscard]] const ClimateEntity* find_climate(const std::string& entity_id) const;
@@ -172,8 +191,6 @@ public:
     [[nodiscard]] const std::vector<BinarySensorEntity>& binary_sensors() const { return binary_sensors_; }
     [[nodiscard]] const std::vector<TempSensorEntity>& temp_sensors() const { return temp_sensors_; }
     [[nodiscard]] const std::vector<TempSensorEntity>& humidity_sensors() const { return humidity_sensors_; }
-    [[nodiscard]] const std::vector<CalendarEntity>& calendars() const { return calendars_; }
-    [[nodiscard]] const std::vector<CalendarEvent>& calendar_events() const { return calendar_events_; }
     [[nodiscard]] const SensorHistory& sensor_history() const { return history_; }
     [[nodiscard]] const WeatherEntity& weather() const { return weather_mgr_.state(); }
     [[nodiscard]] const EnergyState& energy() const { return energy_mgr_.state(); }
@@ -198,15 +215,16 @@ public:
     [[nodiscard]] bool is_energy_dirty() const { return energy_dirty_; }
     /** @brief True at night: uses HA sun.sun when available, else an hour-based fallback. */
     [[nodiscard]] bool is_night(int local_hour) const;
-    [[nodiscard]] bool is_calendar_dirty() const { return calendar_dirty_; }
     [[nodiscard]] bool is_history_dirty() const { return history_dirty_; }
     [[nodiscard]] bool is_values_dirty() const { return values_dirty_; }
+
+    /** @brief Return pending dirty flags and clear them in one call. */
+    DirtyFlags consume_dirty();
     void clear_dirty() {
         structure_dirty_ = false;
         devices_list_dirty_ = false;
         weather_dirty_ = false;
         energy_dirty_ = false;
-        calendar_dirty_ = false;
         history_dirty_ = false;
         values_dirty_ = false;
     }
@@ -215,18 +233,22 @@ public:
     void save_cache_if_ready();
 
 private:
-    void dispatch_service(
+    bool dispatch_service(
         const std::string& domain,
         const std::string& service,
         const std::string& entity_id,
-        const std::string& data_json = {}
+        const std::string& data_json
     );
+    void apply_settings(const PersistedSettings& loaded);
+    void refresh_entity_names();
     void persist_settings();
     void load_device_cache();
     [[nodiscard]] std::string resolve_area(const std::string& entity_id) const;
     [[nodiscard]] std::string resolve_display_name(const std::string& entity_id, const std::string& ha_name) const;
+    [[nodiscard]] bool states_received() const { return client_.load_progress().states_received; }
 
     ha::IHaClient& client_;
+    DeviceCommandService commands_;
     ha::HaConnState conn_state_ = ha::HaConnState::Disconnected;
     std::string conn_detail_ = i18n::kOffline;
 
@@ -245,8 +267,6 @@ private:
     std::vector<BinarySensorEntity> binary_sensors_;
     std::vector<TempSensorEntity> temp_sensors_;
     std::vector<TempSensorEntity> humidity_sensors_;
-    std::vector<CalendarEntity> calendars_;
-    std::vector<CalendarEvent> calendar_events_;
     SensorHistory history_;
 
     WeatherManager weather_mgr_;
@@ -257,6 +277,7 @@ private:
     FileDeviceCacheStore default_cache_store_{"controlscreen_devices_cache.json"};
     IDeviceCacheStore* cache_store_ = nullptr;
     bool cache_saved_this_session_ = false;
+    int cache_save_attempts_ = 0;
     PersistedSettings settings_;
     std::string settings_backup_path_ = "controlscreen_settings_backup.json";
     bool ha_config_locked_ = false;
@@ -267,7 +288,6 @@ private:
     bool devices_list_dirty_ = true;
     bool weather_dirty_ = true;
     bool energy_dirty_ = true;
-    bool calendar_dirty_ = true;
     bool sun_known_ = false;
     bool sun_below_horizon_ = false;
     bool history_dirty_ = false;

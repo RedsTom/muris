@@ -83,18 +83,6 @@ struct HaForecastEntry {
 };
 
 /**
- * @brief Single calendar event returned by Home Assistant's calendar.get_events.
- */
-struct HaCalendarEvent {
-    std::string calendar_id;
-    std::string summary;
-    std::string start;
-    std::string end;
-    std::string location;
-    bool all_day = false;
-};
-
-/**
  * @brief Single numeric history sample returned by history/history_during_period.
  */
 struct HaHistoryPoint {
@@ -124,25 +112,27 @@ public:
     )>;
     using EnergyPrefsCallback = std::function<void(const std::vector<HaEnergyMeterDef>& meters)>;
     using EnergyDayStatsCallback = std::function<void(int day_offset, const std::vector<HaEnergyDayStat>& stats)>;
-    using CalendarEventsCallback = std::function<void(const std::vector<HaCalendarEvent>& events)>;
     using HistoryCallback = std::function<void(const std::string& entity_id, const std::vector<HaHistoryPoint>& points)>;
+    using ErrorCallback   = std::function<void(int request_id, const std::string& detail)>;
+
+    /**
+     * @brief Grouped callback set. Optional members may stay empty.
+     */
+    struct Callbacks {
+        StateCallback on_state;
+        ConnCallback on_conn;
+        RegistryCallback on_registry;
+        ForecastCallback on_forecast;
+        EnergyPrefsCallback on_energy_prefs;
+        EnergyDayStatsCallback on_energy_stats;
+        HistoryCallback on_history;
+        ErrorCallback on_error;
+    };
 
     virtual ~IHaClient() = default;
 
-    /**
-     * @brief Register callbacks for entity updates, connection state, registries,
-     * weather forecasts, energy preferences, energy stats, calendar events, and history.
-     */
-    virtual void set_callbacks(
-        StateCallback on_state,
-        ConnCallback on_conn,
-        RegistryCallback on_registry = nullptr,
-        ForecastCallback on_forecast = nullptr,
-        EnergyPrefsCallback on_energy_prefs = nullptr,
-        EnergyDayStatsCallback on_energy_stats = nullptr,
-        CalendarEventsCallback on_calendar_events = nullptr,
-        HistoryCallback on_history = nullptr
-    ) = 0;
+    /** @brief Register callbacks for entity updates, connection, requests, and errors. */
+    virtual void set_callbacks(Callbacks callbacks) = 0;
 
     /** @brief Initiate an asynchronous WebSocket connection and authenticate with token. */
     virtual bool connect(const std::string& ws_url, const std::string& token) = 0;
@@ -170,9 +160,6 @@ public:
 
     /** @brief Request hourly + daily recorder statistics for a given day offset (0 = today, -1 = yesterday). */
     virtual bool fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids) = 0;
-
-    /** @brief Request upcoming calendar events (next 14 days) via calendar.get_events. */
-    virtual bool fetch_calendar_events(const std::vector<std::string>& calendar_ids) = 0;
 
     /** @brief Request last 24h numeric history for an entity via history/history_during_period. */
     virtual bool fetch_entity_history(const std::string& entity_id) = 0;

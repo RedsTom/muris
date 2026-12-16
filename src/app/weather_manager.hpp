@@ -15,6 +15,9 @@ struct cJSON;
 
 namespace app {
 
+/** @brief Localized display label for a normalized weather condition. */
+[[nodiscard]] const char* weather_condition_label(WeatherCondition cond);
+
 /**
  * @brief Manages the tracked weather entity, daily/hourly forecasts, preview modes,
  * and portable weather formatting utilities (wind direction, ISO-8601 date/hour labels).
@@ -58,6 +61,7 @@ public:
 
 private:
     std::string configured_entity_;
+    std::string forecast_requested_for_;
     WeatherEntity weather_;
 };
 

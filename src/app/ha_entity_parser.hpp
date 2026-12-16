@@ -18,8 +18,14 @@ struct cJSON;
 
 namespace app::parser {
 
-/** @brief Map a Home Assistant weather state string to a WeatherCondition and localized label. */
-std::pair<WeatherCondition, std::string> map_ha_weather(const std::string& state);
+/** @brief Return true if the entity domain is ingested by the dashboard. */
+bool is_supported_domain(const std::string& entity_id);
+
+/** @brief Attribute keys consumed by parsers/managers (kept when trimming payloads). */
+const std::vector<const char*>& kept_attribute_keys();
+
+/** @brief Map a Home Assistant weather state string to a normalized WeatherCondition. */
+WeatherCondition map_ha_weather(const std::string& state);
 
 /** @brief Upsert a light or switch entity; returns true if a new entity was inserted. */
 bool upsert_light(
@@ -81,13 +87,6 @@ std::pair<bool, bool> upsert_binary_sensor(
     const cJSON* attrs,
     const std::string& friendly,
     const std::string& area
-);
-
-/** @brief Upsert a calendar.* entity; returns true if a new entity was inserted. */
-bool upsert_calendar(
-    std::vector<CalendarEntity>& calendars,
-    const ha::HaEntityUpdate& update,
-    const std::string& friendly
 );
 
 /**

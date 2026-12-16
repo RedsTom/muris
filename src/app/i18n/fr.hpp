@@ -73,6 +73,9 @@ I18N_STR kWeatherDaily          = "Prévisions jour par jour";
 I18N_STR kWeatherRainPctFmt     = "%d%% pluie";
 I18N_STR kWeatherRainLabelFmt   = "Pluie : %d%%";
 I18N_STR kWeatherWindFmt        = "Vent %.0f %s";
+I18N_STR kWeatherMinMaxUnitFmt  = "Min %.0f%s • Max %.0f%s";
+I18N_STR kWeatherBetweenUnitFmt = "Entre %.0f%s et %.0f%s";
+I18N_STR kWeatherMinMaxFeelsUnitFmt = "Min %.0f%s • Max %.0f%s • Ressenti %.0f%s";
 I18N_STR kHourSuffix            = "h";
 
 /* Navigation & Topbar */
@@ -80,12 +83,14 @@ I18N_STR kNavControlPanel       = "Appareils";
 I18N_STR kNavTemperatures       = "Températures";
 I18N_STR kNavWeather            = "Météo";
 I18N_STR kNavEnergy             = "Énergie";
-I18N_STR kNavCalendar           = "Agenda";
 I18N_STR kNavSettings           = "Paramètres";
 I18N_STR kNavSleep              = "Mettre en veille";
 I18N_STR kTopTempsBothFmt       = "%.0f°C dehors • %.0f°C dedans";
 I18N_STR kTopTempsOutFmt        = "%.0f°C dehors";
 I18N_STR kTopTempsInFmt         = "%.0f°C dedans";
+I18N_STR kTopTempsBothUnitFmt   = "%.0f%s dehors • %.0f%s dedans";
+I18N_STR kTopTempsOutUnitFmt    = "%.0f%s dehors";
+I18N_STR kTopTempsInUnitFmt     = "%.0f%s dedans";
 I18N_STR kTopTempsUnavailable   = "Températures indisponibles";
 
 /* Rooms, filters & sorting */
@@ -147,11 +152,6 @@ I18N_STR kHistoryAvg            = "Moy.";
 I18N_STR kHistoryMax            = "Max";
 I18N_STR kHistoryEmpty          = "Aucun historique sur les dernières 24h.";
 I18N_STR kHistoryNow            = "Maintenant";
-I18N_STR kCalendarEmpty         = "Aucun événement à venir.";
-I18N_STR kCalendarAllDay        = "Toute la journée";
-I18N_STR kCalendarToday         = "Aujourd'hui";
-I18N_STR kCalendarTomorrow      = "Demain";
-I18N_STR kCalendarRefresh       = "Actualiser";
 I18N_STR kPosition              = "Position";
 I18N_STR kCoverOpen             = "Ouvrir";
 I18N_STR kCoverStop             = "Stop";
@@ -165,6 +165,9 @@ I18N_STR kCoverPresetHalf       = "Moitié";
 I18N_STR kCoverPresetOpen       = "Ouvert";
 I18N_STR kCoverDragHint         = "Glisser haut / bas";
 I18N_STR kCurrentTempFmt        = "Actuelle : %.1f°C";
+I18N_STR kCurrentTempUnitFmt    = "Actuelle : %.1f%s";
+I18N_STR kSensorValueUnitFmt    = "%.1f %s";
+I18N_STR kValuePctFmt           = "%s • %d%%";
 I18N_STR kMode                  = "Mode";
 I18N_STR kPreset                = "Préréglage";
 I18N_STR kModeOff               = "Éteint";
@@ -316,6 +319,16 @@ I18N_STR kWifiOther             = "Autre...";
 I18N_STR kWifiSignalFmt         = "Signal : %d%%";
 I18N_STR kWifiSignalUnknown     = "Signal : -";
 I18N_STR kWifiConnectFailed     = "Échec de la connexion Wi-Fi";
+I18N_STR kWifiInitError         = "Erreur d'initialisation Wi-Fi";
+I18N_STR kWifiScanFailed        = "Échec du scan Wi-Fi";
+I18N_STR kWifiConfigError       = "Erreur de configuration Wi-Fi";
+I18N_STR kWifiConnectError      = "Erreur de connexion Wi-Fi";
+I18N_STR kWifiDisconnected      = "Wi-Fi déconnecté";
+I18N_STR kWifiInitializing      = "Wi-Fi en cours d'initialisation...";
+I18N_STR kHaWsInitError         = "Échec d'initialisation WebSocket";
+I18N_STR kHaWsStartError        = "Échec du démarrage WebSocket";
+I18N_STR kHaWsError             = "Erreur WebSocket";
+I18N_STR kPinInvalid            = "PIN invalide (4 à 8 chiffres)";
 
 /* Settings backup */
 I18N_STR kBackupCard            = "Sauvegarde des réglages";

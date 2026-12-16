@@ -7,8 +7,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
-#include <fstream>
-#include <sstream>
+#include <vector>
 
 namespace app {
 namespace {
@@ -32,46 +31,137 @@ const T* find_const_by_id(const std::vector<T>& vec, const std::string& id) {
     return nullptr;
 }
 
-std::string json_kv_int(const char* key, int val) {
-    util::JsonPtr obj(cJSON_CreateObject());
-    cJSON_AddNumberToObject(obj.get(), key, val);
-    return util::json_dump(obj.get());
-}
-
-std::string json_kv_float(const char* key, float val) {
-    util::JsonPtr obj(cJSON_CreateObject());
-    cJSON_AddNumberToObject(obj.get(), key, std::round(val * 10.0) / 10.0);
-    return util::json_dump(obj.get());
-}
-
-std::string json_kv_str(const char* key, const std::string& val) {
-    util::JsonPtr obj(cJSON_CreateObject());
-    cJSON_AddStringToObject(obj.get(), key, val.c_str());
-    return util::json_dump(obj.get());
+bool contains_word_ci(const std::string& haystack, const char* needle) {
+    auto is_sep = [](char ch) { return !std::isalnum(static_cast<unsigned char>(ch)); };
+    for (std::size_t pos = 0; (pos = haystack.find(needle, pos)) != std::string::npos; pos += 1) {
+        const std::size_t end = pos + std::char_traits<char>::length(needle);
+        const bool left_ok = (pos == 0) || is_sep(haystack[pos - 1]);
+        const bool right_ok = (end >= haystack.size()) || is_sep(haystack[end]);
+        if (left_ok && right_ok) return true;
+    }
+    return false;
 }
 
 bool is_outdoor_sensor(const TempSensorEntity& s) {
-    auto contains_ci = [](const std::string& haystack, const char* needle) {
-        std::string low = haystack;
-        for (char& ch : low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-        return low.find(needle) != std::string::npos;
+    std::string id_low = s.entity_id;
+    std::string name_low = s.name;
+    for (char& ch : id_low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    for (char& ch : name_low) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    static constexpr const char* kWords[] = {
+        "ext", "out", "outdoor", "outside", "exterior", "dehors"
     };
-    return contains_ci(s.entity_id, "ext") || contains_ci(s.name, "ext") ||
-           contains_ci(s.entity_id, "out") || contains_ci(s.name, "out") ||
-           contains_ci(s.name, "dehors");
+    for (const char* word : kWords) {
+        if (contains_word_ci(id_low, word) || contains_word_ci(name_low, word)) return true;
+    }
+    return false;
+}
+
+bool is_valid_pin(const std::string& pin) {
+    if (pin.empty()) return true; // clearing the PIN is allowed
+    if (pin.size() < 4 || pin.size() > 8) return false;
+    for (char ch : pin) {
+        if (ch < '0' || ch > '9') return false;
+    }
+    return true;
 }
 
 } // namespace
 
 AppState::AppState(ha::IHaClient& client, ISettingsStore* store, IDeviceCacheStore* cache_store)
     : client_(client),
+      commands_([this](const std::string& domain, const std::string& service,
+                       const std::string& entity_id, const std::string& data_json) {
+          return dispatch_service(domain, service, entity_id, data_json);
+      }),
       settings_store_(store ? store : &default_store_),
       cache_store_(cache_store ? cache_store : &default_cache_store_),
       settings_(settings_store_->load()) {
+    attach_client();
+    apply_settings(settings_);
+    load_device_cache();
+}
+
+void AppState::attach_client() {
+    ha::IHaClient::Callbacks cb;
+    cb.on_state = [this](const ha::HaEntityUpdate& u) { on_ha_entity(u); };
+    cb.on_conn = [this](ha::HaConnState s, const std::string& d) { on_ha_conn(s, d); };
+    cb.on_registry = [this](const std::vector<ha::HaAreaInfo>& areas,
+                            const std::unordered_map<std::string, std::string>& e2a,
+                            const std::unordered_set<std::string>& hidden) {
+        on_ha_registry(areas, e2a, hidden);
+    };
+    cb.on_forecast = [this](const std::string& eid, bool is_hourly,
+                            const std::vector<ha::HaForecastEntry>& entries) {
+        on_weather_forecast(eid, is_hourly, entries);
+    };
+    cb.on_energy_prefs = [this](const std::vector<ha::HaEnergyMeterDef>& meters) {
+        on_energy_prefs(meters);
+    };
+    cb.on_energy_stats = [this](int day_offset, const std::vector<ha::HaEnergyDayStat>& stats) {
+        on_energy_stats(day_offset, stats);
+    };
+    cb.on_history = [this](const std::string& entity_id, const std::vector<ha::HaHistoryPoint>& points) {
+        on_entity_history(entity_id, points);
+    };
+    cb.on_error = [this](int request_id, const std::string& detail) {
+        on_request_error(request_id, detail);
+    };
+    client_.set_callbacks(std::move(cb));
+}
+
+void AppState::apply_settings(const PersistedSettings& loaded) {
+    const std::string previous_url = settings_.ha_url;
+    const std::string previous_token = settings_.ha_token;
+
+    settings_ = loaded;
     if (settings_.wifi_profiles.empty() && !settings_.wifi_ssid.empty()) {
         settings_.wifi_profiles.push_back(WifiProfile{settings_.wifi_ssid, settings_.wifi_password});
     }
-    load_device_cache();
+    if (!ha_config_locked_) {
+        weather_mgr_.set_entity_id(settings_.ha_weather_entity);
+    }
+    refresh_entity_names();
+    for (const auto& [eid, cname] : settings_.custom_names) {
+        auto it = ha_names_.find(eid);
+        const std::string ha_fallback = (it != ha_names_.end()) ? it->second : eid;
+        if (!cname.empty()) {
+            energy_mgr_.rename_entity(eid, resolve_display_name(eid, ha_fallback));
+        }
+    }
+    structure_dirty_ = true;
+    devices_list_dirty_ = true;
+    weather_dirty_ = true;
+    energy_dirty_ = true;
+    history_dirty_ = true;
+    values_dirty_ = true;
+
+    if (previous_url != settings_.ha_url || previous_token != settings_.ha_token) {
+        if (!settings_.ha_url.empty() && !settings_.ha_token.empty()) {
+            client_.connect(settings_.ha_url, settings_.ha_token);
+        } else {
+            client_.disconnect();
+        }
+    }
+}
+
+void AppState::refresh_entity_names() {
+    auto rename = [&](auto& vec) {
+        for (auto& e : vec) {
+            auto it = ha_names_.find(e.entity_id);
+            if (it != ha_names_.end()) {
+                e.name = resolve_display_name(e.entity_id, it->second);
+            }
+        }
+    };
+    rename(lights_);
+    rename(covers_);
+    rename(climates_);
+    rename(alarms_);
+    rename(vacuums_);
+    rename(locks_);
+    rename(binary_sensors_);
+    rename(temp_sensors_);
+    rename(humidity_sensors_);
 }
 
 void AppState::load_device_cache() {
@@ -91,15 +181,21 @@ void AppState::load_device_cache() {
     temp_sensors_ = std::move(snap.temp_sensors);
     humidity_sensors_ = std::move(snap.humidity_sensors);
 
-    for (auto& l : lights_)           { ha_names_[l.entity_id] = l.name; l.name = resolve_display_name(l.entity_id, l.name); }
-    for (auto& c : covers_)           { ha_names_[c.entity_id] = c.name; c.name = resolve_display_name(c.entity_id, c.name); }
-    for (auto& k : locks_)            { ha_names_[k.entity_id] = k.name; k.name = resolve_display_name(k.entity_id, k.name); }
-    for (auto& b : binary_sensors_)   { ha_names_[b.entity_id] = b.name; b.name = resolve_display_name(b.entity_id, b.name); }
-    for (auto& c : climates_)         { ha_names_[c.entity_id] = c.name; c.name = resolve_display_name(c.entity_id, c.name); }
-    for (auto& a : alarms_)           { ha_names_[a.entity_id] = a.name; a.name = resolve_display_name(a.entity_id, a.name); }
-    for (auto& v : vacuums_)          { ha_names_[v.entity_id] = v.name; v.name = resolve_display_name(v.entity_id, v.name); }
-    for (auto& s : temp_sensors_)     { ha_names_[s.entity_id] = s.name; s.name = resolve_display_name(s.entity_id, s.name); }
-    for (auto& h : humidity_sensors_) { ha_names_[h.entity_id] = h.name; h.name = resolve_display_name(h.entity_id, h.name); }
+    auto adopt = [&](auto& vec) {
+        for (auto& e : vec) {
+            ha_names_[e.entity_id] = e.name; // cache stores raw HA friendly name
+            e.name = resolve_display_name(e.entity_id, e.name);
+        }
+    };
+    adopt(lights_);
+    adopt(covers_);
+    adopt(locks_);
+    adopt(binary_sensors_);
+    adopt(climates_);
+    adopt(alarms_);
+    adopt(vacuums_);
+    adopt(temp_sensors_);
+    adopt(humidity_sensors_);
 
     structure_dirty_ = true;
     devices_list_dirty_ = true;
@@ -107,7 +203,8 @@ void AppState::load_device_cache() {
 }
 
 void AppState::save_cache_if_ready() {
-    if (!cache_store_ || cache_saved_this_session_ || !initial_states_received_ || client_.load_progress().active) {
+    if (!cache_store_ || cache_saved_this_session_ || cache_save_attempts_ >= 3 ||
+        !states_received() || client_.load_progress().active) {
         return;
     }
     DeviceCacheSnapshot snap;
@@ -122,9 +219,32 @@ void AppState::save_cache_if_ready() {
     snap.vacuums = vacuums_;
     snap.temp_sensors = temp_sensors_;
     snap.humidity_sensors = humidity_sensors_;
-    if (snap.empty()) return;
+    if (snap.empty()) {
+        cache_saved_this_session_ = true;
+        return;
+    }
+    // Serialize raw Home Assistant names so a later custom-name reset falls back correctly.
+    auto with_ha_name = [&](auto& vec) {
+        for (auto& e : vec) {
+            auto it = ha_names_.find(e.entity_id);
+            if (it != ha_names_.end()) e.name = it->second;
+        }
+    };
+    with_ha_name(snap.lights);
+    with_ha_name(snap.covers);
+    with_ha_name(snap.locks);
+    with_ha_name(snap.binary_sensors);
+    with_ha_name(snap.climates);
+    with_ha_name(snap.alarms);
+    with_ha_name(snap.vacuums);
+    with_ha_name(snap.temp_sensors);
+    with_ha_name(snap.humidity_sensors);
 
-    cache_saved_this_session_ = cache_store_->save_raw(serialize_device_cache(snap));
+    if (cache_store_->save_raw(serialize_device_cache(snap))) {
+        cache_saved_this_session_ = true;
+    } else {
+        ++cache_save_attempts_;
+    }
 }
 
 void AppState::on_ha_conn(ha::HaConnState new_state, const std::string& detail) {
@@ -147,56 +267,22 @@ void AppState::on_ha_conn(ha::HaConnState new_state, const std::string& detail) 
         initial_states_requested_ = false;
         initial_states_received_ = false;
         cache_saved_this_session_ = false;
+        cache_save_attempts_ = 0;
         client_.fetch_registries();
     }
 }
 
 bool AppState::is_loading_devices() const {
-    return conn_state_ == ha::HaConnState::Connecting ||
-           conn_state_ == ha::HaConnState::Authenticating ||
-           (conn_state_ == ha::HaConnState::Connected &&
-            (!initial_states_received_ || client_.load_progress().active));
+    if (conn_state_ == ha::HaConnState::Connecting || conn_state_ == ha::HaConnState::Authenticating) {
+        return true;
+    }
+    if (conn_state_ != ha::HaConnState::Connected) return false;
+    const auto prog = client_.load_progress();
+    return !prog.states_received || prog.active;
 }
 
 AppState::LoadingStatus AppState::loading_status() const {
-    char buf[96];
-    if (conn_state_ == ha::HaConnState::Connecting) {
-        return {10, i18n::kLoadingStageConnect};
-    }
-    if (conn_state_ == ha::HaConnState::Authenticating) {
-        return {25, i18n::kLoadingStageAuth};
-    }
-    const auto prog = client_.load_progress();
-    const bool has_rx = (prog.rx_total_bytes > 4096 && prog.rx_bytes > 0);
-    const int rx_kb = prog.rx_bytes / 1024;
-    const int tot_kb = std::max(1, prog.rx_total_bytes / 1024);
-
-    if (prog.active && prog.total > 0) {
-        const int pct = 72 + (28 * prog.loaded) / prog.total;
-        std::snprintf(buf, sizeof(buf), i18n::kLoadingDevicesProgressFmt, prog.loaded, prog.total);
-        return {std::min(pct, 99), buf};
-    }
-    if (prog.registries_done < 3) {
-        int pct = 35 + prog.registries_done * 8;
-        if (has_rx) {
-            pct += (8 * std::min(prog.rx_bytes, prog.rx_total_bytes)) / prog.rx_total_bytes;
-            std::snprintf(buf, sizeof(buf), i18n::kLoadingStageRegsKbFmt, prog.registries_done, rx_kb, tot_kb);
-        } else {
-            std::snprintf(buf, sizeof(buf), i18n::kLoadingStageRegsFmt, prog.registries_done);
-        }
-        return {std::min(pct, 59), buf};
-    }
-    if (!initial_states_received_) {
-        int pct = 59;
-        if (has_rx) {
-            pct += (13 * std::min(prog.rx_bytes, prog.rx_total_bytes)) / prog.rx_total_bytes;
-            std::snprintf(buf, sizeof(buf), i18n::kLoadingStageStatesKbFmt, rx_kb, tot_kb);
-        } else {
-            std::snprintf(buf, sizeof(buf), "%s", i18n::kLoadingStageStates);
-        }
-        return {std::min(pct, 72), buf};
-    }
-    return {100, i18n::kConnectedHome};
+    return compute_loading_status(conn_state_, client_.load_progress());
 }
 
 void AppState::reconnect_ha() {
@@ -205,6 +291,12 @@ void AppState::reconnect_ha() {
         conn_detail_ = i18n::kHaConfigMissing;
         values_dirty_ = true;
     }
+}
+
+void AppState::on_request_error(int request_id, const std::string& detail) {
+    std::fprintf(stderr, "HA request %d failed: %s\n", request_id, detail.c_str());
+    values_dirty_ = true;
+    energy_dirty_ = true;
 }
 
 void AppState::on_ha_registry(
@@ -244,7 +336,7 @@ void AppState::on_ha_registry(
 
 void AppState::on_ha_entity(const ha::HaEntityUpdate& update) {
     if (update.entity_id.empty()) return;
-    if (!initial_states_received_ && client_.load_progress().states_received) {
+    if (!initial_states_received_ && states_received()) {
         initial_states_received_ = true;
         structure_dirty_ = true;
         devices_list_dirty_ = true;
@@ -365,34 +457,6 @@ void AppState::on_energy_stats(int day_offset, const std::vector<ha::HaEnergyDay
     }
 }
 
-void AppState::request_calendar_events() {
-    if (calendars_.empty() || conn_state_ != ha::HaConnState::Connected) return;
-    std::vector<std::string> ids;
-    ids.reserve(calendars_.size());
-    for (const auto& c : calendars_) {
-        if (!is_entity_hidden(c.entity_id)) ids.push_back(c.entity_id);
-    }
-    if (!ids.empty()) client_.fetch_calendar_events(ids);
-}
-
-void AppState::on_calendar_events(const std::vector<ha::HaCalendarEvent>& events) {
-    calendar_events_.clear();
-    calendar_events_.reserve(events.size());
-    for (const auto& e : events) {
-        std::string cname = e.calendar_id;
-        for (const auto& c : calendars_) {
-            if (c.entity_id == e.calendar_id) { cname = c.name; break; }
-        }
-        calendar_events_.push_back(CalendarEvent{
-            e.calendar_id, cname, e.summary, e.start, e.end, e.location, e.all_day
-        });
-    }
-    std::sort(calendar_events_.begin(), calendar_events_.end(),
-        [](const CalendarEvent& a, const CalendarEvent& b) { return a.start < b.start; });
-    calendar_dirty_ = true;
-    values_dirty_ = true;
-}
-
 void AppState::request_sensor_history(const std::string& entity_id) {
     history_ = SensorHistory{};
     history_.entity_id = entity_id;
@@ -432,10 +496,8 @@ void AppState::on_entity_history(const std::string& entity_id, const std::vector
 
 void AppState::set_weather_entity_id(const std::string& entity_id) {
     weather_mgr_.set_entity_id(entity_id);
-    if (entity_id.empty()) {
-        weather_dirty_ = true;
-        values_dirty_ = true;
-    }
+    weather_dirty_ = true;
+    values_dirty_ = true;
 }
 
 void AppState::on_weather_forecast(
@@ -456,180 +518,108 @@ void AppState::set_preview_weather(WeatherCondition cond) {
 }
 
 void AppState::toggle_light(const std::string& entity_id) {
-    find_by_id(lights_, entity_id, [&](LightEntity& l) {
-        l.is_on = !l.is_on;
-        values_dirty_ = true;
-        dispatch_service(l.domain, l.is_on ? "turn_on" : "turn_off", l.entity_id);
-    });
+    commands_.clear_change();
+    commands_.toggle_light(lights_, entity_id);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::set_light_brightness(const std::string& entity_id, int percent) {
-    find_by_id(lights_, entity_id, [&](LightEntity& l) {
-        l.brightness_pct = std::clamp(percent, 0, 100);
-        l.is_on = (l.brightness_pct > 0);
-        values_dirty_ = true;
-        if (l.is_on) {
-            dispatch_service(l.domain, "turn_on", l.entity_id, json_kv_int("brightness_pct", l.brightness_pct));
-        } else {
-            dispatch_service(l.domain, "turn_off", l.entity_id);
-        }
-    });
+    commands_.clear_change();
+    commands_.set_light_brightness(lights_, entity_id, percent);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::set_light_color_temp(const std::string& entity_id, int kelvin) {
-    find_by_id(lights_, entity_id, [&](LightEntity& l) {
-        l.color_temp_kelvin = std::clamp(kelvin, l.min_kelvin, l.max_kelvin);
-        l.is_on = true;
-        values_dirty_ = true;
-        dispatch_service(l.domain, "turn_on", l.entity_id, json_kv_int("kelvin", l.color_temp_kelvin));
-    });
+    commands_.clear_change();
+    commands_.set_light_color_temp(lights_, entity_id, kelvin);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::set_light_rgb(const std::string& entity_id, uint8_t r, uint8_t g, uint8_t b) {
-    find_by_id(lights_, entity_id, [&](LightEntity& l) {
-        l.rgb_r = r; l.rgb_g = g; l.rgb_b = b;
-        l.is_on = true;
-        values_dirty_ = true;
-        util::JsonPtr obj(cJSON_CreateObject());
-        cJSON* arr = cJSON_CreateArray();
-        cJSON_AddItemToArray(arr, cJSON_CreateNumber(r));
-        cJSON_AddItemToArray(arr, cJSON_CreateNumber(g));
-        cJSON_AddItemToArray(arr, cJSON_CreateNumber(b));
-        cJSON_AddItemToObject(obj.get(), "rgb_color", arr);
-        dispatch_service(l.domain, "turn_on", l.entity_id, util::json_dump(obj.get()));
-    });
+    commands_.clear_change();
+    commands_.set_light_rgb(lights_, entity_id, r, g, b);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::send_lock_command(const std::string& entity_id, bool lock) {
-    find_by_id(locks_, entity_id, [&](LockEntity& l) {
-        l.state = lock ? "locked" : "unlocked";
-        values_dirty_ = true;
-        dispatch_service("lock", lock ? "lock" : "unlock", l.entity_id);
-    });
+    commands_.clear_change();
+    commands_.send_lock_command(locks_, entity_id, lock);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::turn_off_all_lights() {
-    for (auto& l : lights_) {
-        if (l.is_on) {
-            l.is_on = false;
-            dispatch_service(l.domain, "turn_off", l.entity_id);
-        }
-    }
-    values_dirty_ = true;
+    commands_.clear_change();
+    commands_.turn_off_all_lights(lights_);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::send_cover_command(const std::string& entity_id, CoverCommand cmd, int position) {
-    find_by_id(covers_, entity_id, [&](CoverEntity& c) {
-        std::string service = "stop_cover";
-        std::string data_json;
-        switch (cmd) {
-            case CoverCommand::Open:
-                service = "open_cover";
-                c.position = 100;
-                c.state = "open";
-                break;
-            case CoverCommand::Close:
-                service = "close_cover";
-                c.position = 0;
-                c.state = "closed";
-                break;
-            case CoverCommand::Stop:
-                service = "stop_cover";
-                break;
-            case CoverCommand::SetPosition:
-                service = "set_cover_position";
-                c.position = std::clamp(position, 0, 100);
-                c.state = (c.position > 0) ? "open" : "closed";
-                data_json = json_kv_int("position", c.position);
-                break;
-        }
-        values_dirty_ = true;
-        dispatch_service("cover", service, c.entity_id, data_json);
-    });
+    commands_.clear_change();
+    commands_.send_cover_command(covers_, entity_id, cmd, position);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::adjust_climate_temp(const std::string& entity_id, float delta) {
-    find_by_id(climates_, entity_id, [&](ClimateEntity& c) {
-        c.target_temp = std::clamp(c.target_temp + delta, c.min_temp, c.max_temp);
-        values_dirty_ = true;
-        dispatch_service("climate", "set_temperature", c.entity_id, json_kv_float("temperature", c.target_temp));
-    });
+    commands_.clear_change();
+    commands_.adjust_climate_temp(climates_, entity_id, delta);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::set_climate_temp(const std::string& entity_id, float target_temp) {
-    find_by_id(climates_, entity_id, [&](ClimateEntity& c) {
-        c.target_temp = std::clamp(target_temp, c.min_temp, c.max_temp);
-        values_dirty_ = true;
-        dispatch_service("climate", "set_temperature", c.entity_id, json_kv_float("temperature", c.target_temp));
-    });
+    commands_.clear_change();
+    commands_.set_climate_temp(climates_, entity_id, target_temp);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::toggle_climate_mode(const std::string& entity_id) {
-    find_by_id(climates_, entity_id, [&](ClimateEntity& c) {
-        std::string next = (c.hvac_mode == "off") ? "heat" : "off";
-        if (c.hvac_mode == "off" && !c.hvac_modes.empty()) {
-            for (const auto& m : c.hvac_modes) {
-                if (m != "off") { next = m; break; }
-            }
-        }
-        c.hvac_mode = next;
-        values_dirty_ = true;
-        dispatch_service("climate", "set_hvac_mode", c.entity_id, json_kv_str("hvac_mode", c.hvac_mode));
-    });
+    commands_.clear_change();
+    commands_.toggle_climate_mode(climates_, entity_id);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::set_climate_hvac_mode(const std::string& entity_id, const std::string& mode) {
-    find_by_id(climates_, entity_id, [&](ClimateEntity& c) {
-        c.hvac_mode = mode;
-        values_dirty_ = true;
-        dispatch_service("climate", "set_hvac_mode", c.entity_id, json_kv_str("hvac_mode", mode));
-    });
+    commands_.clear_change();
+    commands_.set_climate_hvac_mode(climates_, entity_id, mode);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::set_climate_preset_mode(const std::string& entity_id, const std::string& preset) {
-    find_by_id(climates_, entity_id, [&](ClimateEntity& c) {
-        c.preset_mode = preset;
-        values_dirty_ = true;
-        dispatch_service("climate", "set_preset_mode", c.entity_id, json_kv_str("preset_mode", preset));
-    });
+    commands_.clear_change();
+    commands_.set_climate_preset_mode(climates_, entity_id, preset);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::send_alarm_command(const std::string& entity_id, const std::string& service, const std::string& code) {
-    find_by_id(alarms_, entity_id, [&](AlarmEntity& a) {
-        if (service == "alarm_disarm") a.state = "disarmed";
-        else if (service == "alarm_arm_night") a.state = "armed_night";
-        else if (service == "alarm_arm_away") a.state = "armed_away";
-        values_dirty_ = true;
-        const std::string data_json = code.empty() ? std::string{} : json_kv_str("code", code);
-        dispatch_service("alarm_control_panel", service, a.entity_id, data_json);
-    });
+    commands_.clear_change();
+    commands_.send_alarm_command(alarms_, entity_id, service, code);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 void AppState::send_vacuum_command(const std::string& entity_id, const std::string& service) {
-    find_by_id(vacuums_, entity_id, [&](VacuumEntity& v) {
-        if (service == "start") v.state = "cleaning";
-        else if (service == "pause") v.state = "paused";
-        else if (service == "return_to_base") v.state = "returning";
-        values_dirty_ = true;
-        dispatch_service("vacuum", service, v.entity_id);
-    });
+    commands_.clear_change();
+    commands_.send_vacuum_command(vacuums_, entity_id, service);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
-void AppState::clean_vacuum_rooms(const std::string& entity_id, const std::vector<std::string>& rooms) {
-    if (rooms.empty()) return;
-    find_by_id(vacuums_, entity_id, [&](VacuumEntity& v) {
-        v.state = "cleaning";
-        values_dirty_ = true;
-        // Standard Roborock / Xiaomi Miio room-cleaning command payload.
-        util::JsonPtr obj(cJSON_CreateObject());
-        cJSON_AddStringToObject(obj.get(), "command", "app_segment_clean");
-        cJSON* params = cJSON_CreateArray();
-        for (const auto& r : rooms) {
-            cJSON_AddItemToArray(params, cJSON_CreateString(r.c_str()));
-        }
-        cJSON_AddItemToObject(obj.get(), "params", params);
-        dispatch_service("vacuum", "send_command", v.entity_id, util::json_dump(obj.get()));
-    });
+void AppState::clean_vacuum_rooms(const std::string& entity_id, const std::vector<std::string>& room_ids) {
+    commands_.clear_change();
+    commands_.clean_vacuum_rooms(vacuums_, entity_id, room_ids);
+    if (commands_.consumed_change()) values_dirty_ = true;
+    commands_.clear_change();
 }
 
 bool AppState::is_ha_hidden(const std::string& entity_id) const {
@@ -645,6 +635,8 @@ void AppState::set_entity_hidden(const std::string& entity_id, bool hidden) {
     else        settings_.hidden_entities.erase(entity_id);
     persist_settings();
     structure_dirty_ = true;
+    devices_list_dirty_ = true;
+    energy_dirty_ = true;
     values_dirty_ = true;
 }
 
@@ -715,6 +707,7 @@ void AppState::set_sleep_timeout_sec(int seconds) {
 }
 
 void AppState::set_settings_pin(const std::string& pin) {
+    if (!is_valid_pin(pin)) return;
     settings_.settings_pin = pin;
     persist_settings();
     values_dirty_ = true;
@@ -734,8 +727,7 @@ void AppState::set_ha_config(const std::string& url, const std::string& token, c
 void AppState::set_wifi_credentials(const std::string& ssid, const std::string& password) {
     settings_.wifi_ssid = ssid;
     settings_.wifi_password = password;
-    add_or_update_wifi_profile(ssid, password);
-    persist_settings();
+    add_or_update_wifi_profile(ssid, password); // persists once
     values_dirty_ = true;
 }
 
@@ -768,43 +760,35 @@ void AppState::forget_active_wifi_profile() {
     if (!settings_.wifi_ssid.empty()) remove_wifi_profile(settings_.wifi_ssid);
 }
 
+bool AppState::wifi_password_for(const std::string& ssid, std::string& out) const {
+    for (const auto& p : settings_.wifi_profiles) {
+        if (p.ssid == ssid) {
+            out = p.password;
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string AppState::export_settings_json() const {
     return serialize_settings_json(settings_);
 }
 
 AppState::BackupResult AppState::export_settings_backup() const {
-    const std::string json = export_settings_json();
-    if (json.empty()) return BackupResult::IoError;
-    std::FILE* f = std::fopen(settings_backup_path_.c_str(), "wb");
-    if (!f) return BackupResult::IoError;
-    const std::size_t written = std::fwrite(json.data(), 1, json.size(), f);
-    const int rc = std::fclose(f);
-    if (written != json.size() || rc != 0) return BackupResult::IoError;
-    return BackupResult::Ok;
+    return write_settings_backup(settings_backup_path_, settings_)
+        ? BackupResult::Ok
+        : BackupResult::IoError;
 }
 
 AppState::BackupResult AppState::import_settings_backup() {
-    std::ifstream in(settings_backup_path_, std::ios::binary);
-    if (!in.is_open()) return BackupResult::IoError;
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    if (!in.good() && !in.eof()) return BackupResult::IoError;
-
     PersistedSettings loaded;
-    if (!deserialize_settings_json_strict(ss.str(), loaded)) {
-        return BackupResult::InvalidFormat;
+    switch (read_settings_backup(settings_backup_path_, loaded)) {
+        case SettingsBackupRead::Ok: break;
+        case SettingsBackupRead::IoError: return BackupResult::IoError;
+        case SettingsBackupRead::InvalidFormat: return BackupResult::InvalidFormat;
     }
-
-    settings_ = std::move(loaded);
-    if (!ha_config_locked_) set_weather_entity_id(settings_.ha_weather_entity);
+    apply_settings(loaded);
     persist_settings();
-    structure_dirty_ = true;
-    devices_list_dirty_ = true;
-    weather_dirty_ = true;
-    energy_dirty_ = true;
-    calendar_dirty_ = true;
-    history_dirty_ = true;
-    values_dirty_ = true;
     return BackupResult::Ok;
 }
 
@@ -911,6 +895,18 @@ const TempSensorEntity* AppState::find_temp_or_humidity_sensor(const std::string
     return find_const_by_id(humidity_sensors_, entity_id);
 }
 
+AppState::DirtyFlags AppState::consume_dirty() {
+    DirtyFlags f;
+    f.structure = structure_dirty_;
+    f.devices_list = devices_list_dirty_;
+    f.weather = weather_dirty_;
+    f.energy = energy_dirty_;
+    f.history = history_dirty_;
+    f.values = values_dirty_;
+    clear_dirty();
+    return f;
+}
+
 std::string AppState::resolve_area(const std::string& entity_id) const {
     auto it = entity_to_area_.find(entity_id);
     return (it != entity_to_area_.end() && !it->second.empty()) ? it->second : kUnassignedAreaId;
@@ -927,15 +923,14 @@ void AppState::persist_settings() {
     }
 }
 
-void AppState::dispatch_service(
+bool AppState::dispatch_service(
     const std::string& domain,
     const std::string& service,
     const std::string& entity_id,
     const std::string& data_json
 ) {
-    if (conn_state_ == ha::HaConnState::Connected) {
-        client_.call_service(domain, service, entity_id, data_json);
-    }
+    if (conn_state_ != ha::HaConnState::Connected) return false;
+    return client_.call_service(domain, service, entity_id, data_json);
 }
 
 } // namespace app

@@ -95,7 +95,9 @@ void EnergyManager::request_day(int day_offset, ha::IHaClient& client, ha::HaCon
     collect(energy_.water);
     if (!ids.empty()) {
         energy_.loading = true;
-        client.fetch_energy_day_stats(energy_.day_offset, ids);
+        if (!client.fetch_energy_day_stats(energy_.day_offset, ids)) {
+            energy_.loading = false;
+        }
     }
 }
 

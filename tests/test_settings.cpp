@@ -88,7 +88,8 @@ TEST_CASE(device_cache_roundtrip) {
     });
     snap.covers.push_back(CoverEntity{"cover.blind", "Blind", "kitchen", 40, "open"});
     snap.climates.push_back(ClimateEntity{
-        "climate.thermostat", "Thermostat", "kitchen", 21.5f, 20.0f, 10.0f, 30.0f, "heat", "comfort", {}, {}
+        "climate.thermostat", "Thermostat", "kitchen", 21.5f, 20.0f, 10.0f, 30.0f, "heat", "comfort",
+        {"off", "heat"}, {"comfort", "eco"}
     });
     snap.temp_sensors.push_back(TempSensorEntity{"sensor.temp", "Temp", "kitchen", 21.5f, "°C", SensorKind::Temperature});
     snap.humidity_sensors.push_back(TempSensorEntity{"sensor.hum", "Hum", "kitchen", 48.0f, "%", SensorKind::Humidity});
@@ -110,6 +111,13 @@ TEST_CASE(device_cache_roundtrip) {
     CHECK_EQ(out.covers[0].position, 40);
     CHECK_EQ(out.climates.size(), static_cast<std::size_t>(1));
     CHECK_EQ(out.climates[0].target_temp, 20.0f);
+    CHECK_EQ(out.climates[0].min_temp, 10.0f);
+    CHECK_EQ(out.climates[0].max_temp, 30.0f);
+    CHECK_EQ(out.climates[0].hvac_modes.size(), static_cast<std::size_t>(2));
+    CHECK_EQ(out.climates[0].preset_modes.size(), static_cast<std::size_t>(2));
+    CHECK_EQ(out.lights[0].min_kelvin, 2200);
+    CHECK_EQ(out.lights[0].max_kelvin, 6500);
+    CHECK_EQ(out.lights[0].rgb_r, static_cast<uint8_t>(10));
     CHECK_EQ(out.temp_sensors.size(), static_cast<std::size_t>(1));
     CHECK_EQ(out.humidity_sensors.size(), static_cast<std::size_t>(1));
     CHECK_EQ(out.binary_sensors.size(), static_cast<std::size_t>(1));
@@ -118,4 +126,5 @@ TEST_CASE(device_cache_roundtrip) {
     DeviceCacheSnapshot bad;
     CHECK(!deserialize_device_cache("not json", bad));
     CHECK(!deserialize_device_cache("{}", bad));
+    CHECK(!deserialize_device_cache("{\"v\":99,\"areas\":[]}", bad));
 }
