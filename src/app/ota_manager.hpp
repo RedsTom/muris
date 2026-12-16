@@ -5,6 +5,10 @@
 
 namespace app {
 
+/** @brief Default OTA manifest URL: latest GitHub release of this project. */
+inline constexpr const char* kDefaultOtaManifestUrl =
+    "https://github.com/RedsTom/muris/releases/latest/download/ota_manifest.json";
+
 /** @brief Parsed OTA release manifest. */
 struct OtaManifest {
     std::string version;

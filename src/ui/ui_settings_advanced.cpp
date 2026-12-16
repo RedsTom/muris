@@ -36,10 +36,6 @@ SettingsAdvancedTab::~SettingsAdvancedTab() {
 }
 
 void SettingsAdvancedTab::refresh() {
-    if (ota_url_) {
-        const std::string& url = state_.ota_manifest_url();
-        if (url != lv_textarea_get_text(ota_url_)) lv_textarea_set_text(ota_url_, url.c_str());
-    }
     update_ota_ui();
 }
 
@@ -95,8 +91,12 @@ void SettingsAdvancedTab::build_update_card() {
     lv_obj_set_style_text_font(ver, &font_inter_18, 0);
     lv_obj_set_style_text_color(ver, theme::col_text_muted(), 0);
 
-    ota_url_ = settings::make_textfield(card, "https://.../manifest.json", false, &font_inter_18, 512);
-    lv_textarea_set_text(ota_url_, state_.ota_manifest_url().c_str());
+    char src_buf[128];
+    std::snprintf(src_buf, sizeof(src_buf), i18n::kUpdateSourceFmt, "github.com/RedsTom/muris/releases");
+    lv_obj_t* src = lv_label_create(card);
+    lv_label_set_text(src, src_buf);
+    lv_obj_set_style_text_font(src, &font_inter_18, 0);
+    lv_obj_set_style_text_color(src, theme::col_text_muted(), 0);
 
     lv_obj_t* row = theme::make_row(card, 44, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_column(row, 10, 0);
@@ -104,7 +104,6 @@ void SettingsAdvancedTab::build_update_card() {
     lv_obj_set_flex_grow(check, 1);
     lv_obj_add_event_cb(check, [](lv_event_t* e) {
         auto* self = static_cast<SettingsAdvancedTab*>(lv_event_get_user_data(e));
-        if (self->ota_url_) self->state_.set_ota_manifest_url(lv_textarea_get_text(self->ota_url_));
         self->state_.ota_check();
         self->update_ota_ui();
     }, LV_EVENT_CLICKED, this);

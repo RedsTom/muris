@@ -35,7 +35,6 @@ private:
 
     lv_obj_t* root_ = nullptr;
     lv_obj_t* lbl_backup_result_ = nullptr;
-    lv_obj_t* ota_url_ = nullptr;
     lv_obj_t* lbl_ota_status_ = nullptr;
     lv_obj_t* btn_ota_install_ = nullptr;
     lv_timer_t* ota_timer_ = nullptr;

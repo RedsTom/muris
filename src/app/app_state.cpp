@@ -947,7 +947,10 @@ void AppState::set_ota_manifest_url(const std::string& url) {
 }
 
 bool AppState::ota_check() {
-    const bool ok = ota_.check(settings_.ota_manifest_url, firmware_version_);
+    const char* url = settings_.ota_manifest_url.empty()
+        ? kDefaultOtaManifestUrl
+        : settings_.ota_manifest_url.c_str();
+    const bool ok = ota_.check(url, firmware_version_);
     values_dirty_ = true;
     return ok;
 }
