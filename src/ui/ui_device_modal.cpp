@@ -89,6 +89,7 @@ void DeviceDetailModal::begin_open(
     const std::string& title,
     const std::string& subtitle
 ) {
+    ++body_generation_;
     close_deferred_.cancel();
     active_body_.reset();
     lv_obj_clean(body_);
@@ -139,10 +140,22 @@ void DeviceDetailModal::open_pin_prompt(
     lv_color_t icon_color,
     const std::string& title,
     const std::string& subtitle,
-    std::function<bool(const std::string&)> on_submit
+    std::function<bool(const std::string&)> on_submit,
+    const char* confirm_subtitle,
+    const char* error_text
 ) {
     begin_open(icon, icon_color, title, subtitle);
-    active_body_ = make_pin_prompt_modal_body(body_, std::move(on_submit), [this]() { close(); });
+    const uint32_t gen = body_generation_;
+    active_body_ = make_pin_prompt_modal_body(
+        body_,
+        std::move(on_submit),
+        // Close only if no newer prompt replaced this one (e.g. verify PIN then new PIN).
+        [this, gen]() { if (body_generation_ == gen) close(); },
+        [this](const char* text) { if (subtitle_lbl_) lv_label_set_text(subtitle_lbl_, text); },
+        subtitle.c_str(),
+        confirm_subtitle,
+        error_text
+    );
 }
 
 void DeviceDetailModal::open_vacuum(const std::string& entity_id) {

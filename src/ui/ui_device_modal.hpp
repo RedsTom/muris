@@ -37,13 +37,18 @@ public:
     /**
      * @brief Open a generic numeric PIN pad modal (for locks, settings PIN, etc.).
      * @param on_submit Return true to accept and close, false to show an error and retry.
+     *                   It runs on a later timer tick, so it may open another modal.
+     * @param confirm_subtitle When set, the PIN is asked a second time (confirmation).
+     * @param error_text Error shown when on_submit rejects (defaults to "Incorrect PIN").
      */
     void open_pin_prompt(
         const char* icon,
         lv_color_t icon_color,
         const std::string& title,
         const std::string& subtitle,
-        std::function<bool(const std::string&)> on_submit
+        std::function<bool(const std::string&)> on_submit,
+        const char* confirm_subtitle = nullptr,
+        const char* error_text = nullptr
     );
 
     /** @brief Open detail modal for a robot vacuum (actions + room cleaning). */
@@ -74,6 +79,7 @@ private:
     lv_obj_t* subtitle_lbl_ = nullptr;
     lv_obj_t* body_ = nullptr;
     Deferred close_deferred_;
+    uint32_t body_generation_ = 0;
 };
 
 } // namespace ui

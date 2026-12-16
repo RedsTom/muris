@@ -56,7 +56,11 @@ std::unique_ptr<IDeviceModalBody> make_alarm_modal_body(
 std::unique_ptr<IDeviceModalBody> make_pin_prompt_modal_body(
     lv_obj_t* body,
     std::function<bool(const std::string&)> on_submit,
-    std::function<void()> on_close);
+    std::function<void()> on_close,
+    std::function<void(const char*)> set_subtitle,
+    const char* subtitle,
+    const char* confirm_subtitle,
+    const char* error_text);
 
 std::unique_ptr<IDeviceModalBody> make_vacuum_modal_body(
     lv_obj_t* body, app::AppState& state, const std::string& entity_id, std::function<void()> on_close);

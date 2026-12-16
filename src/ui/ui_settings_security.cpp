@@ -54,7 +54,9 @@ void SettingsSecurityTab::build_pin_card() {
                     if (!self->state_.verify_settings_pin(pin)) return false;
                     self->update_pin_ui();
                     return true;
-                }
+                },
+                i18n::kPinConfirmNew,
+                i18n::kPinInvalid
             );
         };
         if (self->state_.has_settings_pin()) {

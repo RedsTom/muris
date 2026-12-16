@@ -3,6 +3,7 @@
 #include "../app/entity_labels.hpp"
 #include "../app/i18n.hpp"
 #include "assets/ui_fonts.h"
+#include "ui_deferred.hpp"
 #include "ui_theme.hpp"
 
 #include <algorithm>
@@ -21,13 +22,25 @@ struct PinKey {
     char digit = '0';
 };
 
+/** @brief Configuration of a PIN prompt (subtitle, optional confirmation step, error text). */
+struct PinPromptOptions {
+    std::string subtitle;
+    const char* confirm_subtitle = nullptr;
+    const char* error_text = nullptr;
+};
+
 class PinPromptModalBody final : public IDeviceModalBody {
 public:
     PinPromptModalBody(
         lv_obj_t* body,
         std::function<bool(const std::string&)> on_submit,
-        std::function<void()> on_close
-    ) : on_submit_(std::move(on_submit)), on_close_(std::move(on_close)) {
+        std::function<void()> on_close,
+        std::function<void(const char*)> set_subtitle,
+        PinPromptOptions options
+    ) : on_submit_(std::move(on_submit)),
+        on_close_(std::move(on_close)),
+        set_subtitle_(std::move(set_subtitle)),
+        options_(std::move(options)) {
         lv_obj_t* pin_box = lv_obj_create(body);
         theme::style_card(pin_box);
         lv_obj_set_style_bg_color(pin_box, theme::col_surface_alt(), 0);
@@ -97,26 +110,69 @@ public:
 
 private:
     void on_key(const PinKey& key) {
-        if (err_lbl_ && !lv_obj_has_flag(err_lbl_, LV_OBJ_FLAG_HIDDEN)) {
-            lv_obj_add_flag(err_lbl_, LV_OBJ_FLAG_HIDDEN);
-        }
+        if (submit_pending_) return;
+        hide_error();
         if (key.kind == PinKey::Kind::Clear) {
             if (!pin_code_.empty()) pin_code_.pop_back();
             update_pin_display();
         } else if (key.kind == PinKey::Kind::Submit) {
-            if (!pin_code_.empty()) {
-                const bool accepted = on_submit_ ? on_submit_(pin_code_) : true;
-                if (accepted) {
-                    if (on_close_) on_close_();
-                } else {
-                    pin_code_.clear();
-                    update_pin_display();
-                    if (err_lbl_) lv_obj_remove_flag(err_lbl_, LV_OBJ_FLAG_HIDDEN);
-                }
+            if (pin_code_.empty()) return;
+            if (options_.confirm_subtitle && !confirm_step_) {
+                // First entry accepted: ask for the same PIN again.
+                first_code_ = pin_code_;
+                pin_code_.clear();
+                confirm_step_ = true;
+                update_pin_display();
+                if (set_subtitle_) set_subtitle_(options_.confirm_subtitle);
+                return;
             }
+            if (options_.confirm_subtitle && pin_code_ != first_code_) {
+                restart_flow();
+                show_error(i18n::kPinMismatch);
+                return;
+            }
+            submit_pending_ = true;
+            // Run the callback outside the key event: it may rebuild or delete this body.
+            submit_deferred_.schedule([this] { run_submit(); });
         } else if (pin_code_.size() < kMaxPinLength) {
             pin_code_ += key.digit;
             update_pin_display();
+        }
+    }
+
+    void run_submit() {
+        // Local copies: the callbacks can delete this body while they run.
+        const auto on_submit = on_submit_;
+        const auto on_close = on_close_;
+        const std::string pin = pin_code_;
+        const bool accepted = on_submit ? on_submit(pin) : true;
+        if (accepted) {
+            if (on_close) on_close();
+            return;
+        }
+        restart_flow();
+        show_error(options_.error_text ? options_.error_text : i18n::kPinWrong);
+    }
+
+    /** @brief Clear the entered PIN and return to the first entry step. */
+    void restart_flow() {
+        pin_code_.clear();
+        first_code_.clear();
+        confirm_step_ = false;
+        submit_pending_ = false;
+        update_pin_display();
+        if (set_subtitle_) set_subtitle_(options_.subtitle.c_str());
+    }
+
+    void show_error(const char* text) {
+        if (!err_lbl_) return;
+        lv_label_set_text(err_lbl_, text);
+        lv_obj_remove_flag(err_lbl_, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    void hide_error() {
+        if (err_lbl_ && !lv_obj_has_flag(err_lbl_, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(err_lbl_, LV_OBJ_FLAG_HIDDEN);
         }
     }
 
@@ -143,7 +199,13 @@ private:
 
     std::function<bool(const std::string&)> on_submit_;
     std::function<void()> on_close_;
+    std::function<void(const char*)> set_subtitle_;
+    PinPromptOptions options_;
+    Deferred submit_deferred_;
     std::string pin_code_;
+    std::string first_code_;
+    bool confirm_step_ = false;
+    bool submit_pending_ = false;
     std::string last_pin_text_;
     bool last_pin_empty_ = false;
     lv_obj_t* pin_lbl_ = nullptr;
@@ -259,16 +321,27 @@ std::unique_ptr<IDeviceModalBody> make_alarm_modal_body(
             state.send_alarm_command(entity_id, "alarm_disarm", pin);
             return true;
         },
-        std::move(on_close)
+        std::move(on_close),
+        [](const char*) {},
+        PinPromptOptions{}
     );
 }
 
 std::unique_ptr<IDeviceModalBody> make_pin_prompt_modal_body(
     lv_obj_t* body,
     std::function<bool(const std::string&)> on_submit,
-    std::function<void()> on_close
+    std::function<void()> on_close,
+    std::function<void(const char*)> set_subtitle,
+    const char* subtitle,
+    const char* confirm_subtitle,
+    const char* error_text
 ) {
-    return std::make_unique<PinPromptModalBody>(body, std::move(on_submit), std::move(on_close));
+    PinPromptOptions options;
+    options.subtitle = subtitle ? subtitle : "";
+    options.confirm_subtitle = confirm_subtitle;
+    options.error_text = error_text;
+    return std::make_unique<PinPromptModalBody>(
+        body, std::move(on_submit), std::move(on_close), std::move(set_subtitle), std::move(options));
 }
 
 std::unique_ptr<IDeviceModalBody> make_vacuum_modal_body(
