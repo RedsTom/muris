@@ -122,7 +122,6 @@ void SettingsAdvancedTab::update_ota_ui() {
     const auto& ota = state_.ota();
     char buf[160];
     bool show_install = false;
-    const char* color = i18n::kUpdateUpToDate; (void)color;
     switch (ota.state()) {
         case app::OtaState::Idle:
             lv_label_set_text(lbl_ota_status_, "");

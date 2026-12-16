@@ -7,11 +7,11 @@ Reference guide for agents working on **Muris**, a touch-screen wall dashboard f
 Strict separation between portable logic and hardware/OS implementations:
 
 - `src/platform/`: Abstract interfaces only (`ha_client.h`, `wifi_manager.h`, `backlight.h`). No Windows or ESP-IDF dependencies.
-- `src/app/`: Portable C++17 business logic (`domain_types.hpp`, `app_state.*`, `ha_ws_protocol.*`, `ha_entity_parser.*`, `energy_manager.*`, `weather_manager.*`, `settings_store.*`, `json_helpers.hpp`, `i18n.hpp` + `i18n/{fr,en}.hpp`). Dynamic Home Assistant discovery (entities, areas, weather, energy), JSON/NVS persistence interface (`ISettingsStore`), compile-time localization (`MURIS_LANG_FR` / `MURIS_LANG_EN`).
-- `src/ui/`: Modular LVGL 9 interface (`ui_dashboard.*`, `ui_control_panel.*`, `ui_temperatures.*`, `ui_drawer_layout.*`, `ui_lockscreen.*`, `ui_widgets.*`, `ui_device_modal.*`, `ui_modal_*.cpp`, `ui_weather.*`, `ui_energy.*`, `ui_settings*.*`, `ui_keyboard.*`, `ui_theme.hpp`).
-- `src/ui/assets/`: Generated fonts (`Outfit` 400/800, `Feather Icons` 22/44) and weather / mountain images.
+- `src/app/`: Portable C++17 business logic (`domain_types.hpp`, `app_state.*`, `ha_ws_protocol.*`, `ha_entity_parser.*`, `energy_manager.*`, `weather_manager.*`, `settings_store.*`, `home_layout.*`, `ota_manager.*`, `json_helpers.hpp`, `i18n.hpp` + `i18n/{fr,en}.hpp`). Dynamic Home Assistant discovery (entities, areas, weather, energy), JSON/NVS persistence interface (`ISettingsStore`), compile-time localization (`MURIS_LANG_FR` / `MURIS_LANG_EN`).
+- `src/ui/`: Modular LVGL 9 interface (`ui_dashboard.*`, `ui_control_panel.*`, `ui_temperatures.*`, `ui_drawer_layout.*`, `ui_lockscreen.*`, `ui_widgets.*`, `ui_device_modal.*`, `ui_modal_*.cpp`, `ui_weather.*`, `ui_energy.*`, `ui_settings*.*` (including `ui_settings_personalization.*`), `ui_keyboard.*`, `ui_theme.hpp`).
+- `src/ui/assets/`: Generated fonts (`Outfit` 400/800, `Lucide Icons` 22/44) and weather / mountain images.
 - `sim/`: Windows target (SDL2, `WinHaClient` via IXWebSocket + mbedTLS `ws://`/`wss://`, `WinWifiManager`, `WinBacklight`, `env_config.*`).
-- `firmware/`: ESP-IDF (`esp32p4`) skeleton with `idf_component.yml` and `EspHaClient`, `EspWifiManager`, `EspBacklight` stubs.
+- `firmware/`: ESP-IDF (`esp32p4`) target with `idf_component.yml`, `EspHaClient`, `EspWifiManager`, `EspBacklight` stubs, NVS settings store and `EspOtaPlatform` (HTTPS OTA with SHA-256 check).
 - `docker/`: Local Home Assistant test environment with virtual entities (`docker-compose.yml` + `ha-config/configuration.yaml`).
 
 ## Build and Test Commands
@@ -35,13 +35,12 @@ mise exec -- xmake run controlscreen_tests
 # Capture BMP screenshots into docs/screenshots/
 mise exec -- xmake run controlscreen_sim --screenshots
 
-# Regenerate embedded fonts from src/ui/assets/*.ttf (needs node + lv_font_conv)
-# Outfit 400/800 + Feather 22/44, trimmed glyph subset (ASCII + French accents + ° + •)
-lv_font_conv --no-compress --format lvgl --bpp 4 --size 22 \
-  --font src/ui/assets/feather.ttf --range 0x20-0x7F \
-  --symbols "check,x,plus,chevron-left,chevron-right,wifi,settings,power,lock,unlock,home,thermometer,wind,droplet,zap,calendar,star,arrow-up,arrow-down,refresh,shield,sliders,trash-2,edit-3,volume-2,play,pause,stop-circle,battery" \
-  -o src/ui/assets/feather_22.c --lv-font-name feather_22
-# Repeat for size 44 with 4x4 glyphs; Outfit uses `--range 0x20-0x7F --range 0xA0-0xFF --symbols "°.•"`.
+# Regenerate embedded fonts (needs node + lv_font_conv)
+# Outfit 400/800: `--range 0x20-0x7F --range 0xA0-0xFF --symbols "°.•"`.
+# Lucide 22/44: `--font lucide.ttf -r <codepoints>` with the codepoints used in
+# `src/ui/assets/ui_fonts.h` (the exact list is in the header of font_lucide_*.c).
+# After adding an icon, add its codepoint to font_lucide_22.c and font_lucide_44.c
+# and expose it as a constant in `ui::icons`.
 ```
 
 > On Windows, stop `controlscreen_sim.exe` before relinking to avoid `LNK1104`.
@@ -54,7 +53,7 @@ lv_font_conv --no-compress --format lvgl --bpp 4 --size 22 \
 - **UTF-8 & fonts**:
   - MSVC compiles with `/utf-8`.
   - `Outfit` fonts embed a trimmed glyph subset (ASCII + French accents + `°` + `•`). Avoid missing glyphs such as `³` or `€` (use `m3` and `EUR`).
-  - All UI icons must come exclusively from `ui::icons` (`font_feather_22` / `font_feather_44`).
+  - All UI icons must come exclusively from `ui::icons` (`font_lucide_22` / `font_lucide_44`).
 - **LVGL 9 pitfalls**:
   - Never combine `LV_SIZE_CONTENT` width with `LV_FLEX_ALIGN_END` on `theme::make_row` (use `LV_FLEX_ALIGN_START` inside a `SPACE_BETWEEN` parent).
   - To resize an `lv_image`, use `lv_obj_set_size(img, w, h)` + `lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH)`.

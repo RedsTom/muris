@@ -23,7 +23,7 @@
 ## Features
 
 - **100% Dynamic Home Assistant Discovery**: automatically fetches areas (`area_registry`, `device_registry`, `entity_registry`) and entities (`get_states` + real-time `state_changed` events), with zero hardcoded IDs or room names.
-- **Adaptive Home Screen**: clock and date, dynamic mountain landscape (day, night, rain/storm, snow), and optional configured weather widget.
+- **Adaptive Home Screen**: clock and date, dynamic mountain landscape with animated weather (sun rays, clouds, rain, snow), and a configurable widget slot (weather, scenes, lights, sensors, energy, alerts or none).
 - **Control Panel**: room navigation drawer, dynamic category filters (*Lights*, *Covers*, *Alarms*, *Vacuums*), and quick *Turn off all* action.
 - **Long-Press Detail Modals**:
   - **Lights**: `0–100%` brightness slider and quick presets.
@@ -34,7 +34,9 @@
 - **Temperatures & Humidity Tab**: grouped by thermostats, temperatures, and humidity sensors, with room filtering, category filtering, and sorting (default, name, value).
 - **Weather Tab** *(hidden when unavailable)*: full current metrics plus hourly and daily forecasts (`weather.get_forecasts`).
 - **Energy Tab** *(hidden when unconfigured)*: automatic discovery via `energy/get_prefs` (`recorder/statistics_during_period`), day-by-day navigation, hourly bar charts when available, and daily cost tracking (`EUR`).
-- **Settings & Persistence**: hide/show and **custom-rename** devices with an on-screen keyboard, choose the header indoor temperature sensor, adjust brightness & auto-sleep touch wake overlay, Wi-Fi setup (scan + AZERTY/QWERTY keyboard), and manual Home Assistant reconnect.
+- **Settings & Persistence**: hide/show and **custom-rename** devices with an on-screen keyboard, choose the header indoor temperature sensor, adjust brightness & auto-sleep touch wake overlay, Wi-Fi setup (scan + AZERTY/QWERTY keyboard), manual Home Assistant reconnect, settings export/import, and security PIN / screen lock.
+- **Personalization**: light or dark theme, home widget selection and entity configuration, and bottom navigation page visibility.
+- **Firmware Updates (OTA)**: check a release manifest URL from *Settings > Advanced*, download over HTTPS, verify SHA-256, and reboot into the new partition. Release manifest generation/signing/verification scripts and a GitHub release workflow are included in `scripts/` and `.github/workflows/`.
 - **Compile-Time Localization**: choose French (`--lang=fr`, default) or English (`--lang=en`) at build time with zero runtime overhead.
 
 ---

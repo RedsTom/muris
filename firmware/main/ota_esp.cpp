@@ -1,6 +1,7 @@
 #include "ota_esp.hpp"
 
 #include "esp_app_desc.h"
+#include "esp_crt_bundle.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
 #include "esp_ota_ops.h"
@@ -54,6 +55,8 @@ bool EspOtaPlatform::fetch_manifest(const std::string& url, std::string& body, s
     cfg.timeout_ms = 15000;
     cfg.buffer_size = 2048;
     cfg.buffer_size_tx = 1024;
+    cfg.crt_bundle_attach = esp_crt_bundle_attach;
+    cfg.max_redirection_count = 5;
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
     if (!client) {
         error = "http init failed";
@@ -135,6 +138,8 @@ void EspOtaPlatform::install_task(void* arg) {
     cfg.timeout_ms = 30000;
     cfg.buffer_size = 4096;
     cfg.buffer_size_tx = 1024;
+    cfg.crt_bundle_attach = esp_crt_bundle_attach;
+    cfg.max_redirection_count = 5;
     esp_http_client_handle_t client = esp_http_client_init(&cfg);
     if (!client) {
         fail("http init failed");
