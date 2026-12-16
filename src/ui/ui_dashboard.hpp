@@ -12,7 +12,9 @@
 #include "ui_weather.hpp"
 #include "lvgl.h"
 
+#include <functional>
 #include <memory>
+#include <string>
 
 namespace ui {
 
@@ -24,6 +26,79 @@ enum class PageId {
     Weather,
     Energy,
     Settings
+};
+
+/** @brief Static description of a page (icon + title) shared by nav bar and topbar. */
+struct PageDef {
+    PageId id;
+    const char* icon;
+    const char* title;
+};
+
+/** @brief Return the PageDef for a page id, or nullptr. */
+[[nodiscard]] const PageDef* find_page_def(PageId page);
+
+/** @brief Topbar with page title, alerts badge, sync status, HA/Wi-Fi icons, and date/time. */
+class TopBarView {
+public:
+    void build(lv_obj_t* parent);
+    void set_visible(bool visible);
+    void set_page(const PageDef& def);
+    void update_status(const app::AppState& state, const platform::IWifiManager& wifi_mgr);
+    void update_clock_text();
+    void update_sync_indicator(const app::AppState& state);
+    void update_alerts(const app::AppState& state);
+    [[nodiscard]] lv_obj_t* root() const { return topbar_; }
+
+private:
+    lv_obj_t* topbar_ = nullptr;
+    lv_obj_t* ico_ = nullptr;
+    lv_obj_t* title_ = nullptr;
+    lv_obj_t* alerts_ = nullptr;
+    lv_obj_t* sync_ = nullptr;
+    lv_obj_t* datetime_ = nullptr;
+    lv_obj_t* ha_ico_ = nullptr;
+    lv_obj_t* wifi_ico_ = nullptr;
+    std::string last_datetime_;
+    std::string last_sync_text_;
+    int last_ha_icon_state_ = -1;
+    int last_wifi_icon_state_ = -1;
+};
+
+/** @brief Bottom navigation bar (home, grouped page tabs, sleep, settings). */
+class BottomNavView {
+public:
+    using NavFn = std::function<void(PageId)>;
+
+    void build(lv_obj_t* parent, NavFn on_select, std::function<void()> on_sleep);
+    void set_lock_screen_mode(bool lock_screen);
+    void highlight(PageId active);
+    void update_visible(bool temps, bool weather, bool energy, PageId active, const NavFn& on_select);
+    [[nodiscard]] lv_obj_t* root() const { return bottom_bar_; }
+
+private:
+    lv_obj_t* make_group_btn(lv_obj_t* group, const PageDef& def, bool has_divider);
+    void bind_nav(lv_obj_t* btn, PageId page, const NavFn& on_select);
+
+    lv_obj_t* bottom_bar_ = nullptr;
+    lv_obj_t* btn_home_ = nullptr;
+    lv_obj_t* btn_panel_ = nullptr;
+    lv_obj_t* btn_temps_ = nullptr;
+    lv_obj_t* btn_weather_ = nullptr;
+    lv_obj_t* btn_energy_ = nullptr;
+    lv_obj_t* btn_settings_ = nullptr;
+};
+
+/** @brief Fullscreen touch-absorber overlay used while the display is asleep. */
+class SleepController {
+public:
+    void build(lv_obj_t* parent, std::function<void()> on_wake);
+    void show();
+    void hide();
+    [[nodiscard]] lv_obj_t* overlay() const { return overlay_; }
+
+private:
+    lv_obj_t* overlay_ = nullptr;
 };
 
 /**
@@ -57,19 +132,32 @@ public:
     void wake_up();
 
 private:
-    void build_topbar(lv_obj_t* scr);
-    void build_bottom_bar(lv_obj_t* scr);
-    void build_sleep_overlay(lv_obj_t* scr);
+    void navigate(PageId page);
+    void on_tick();
     void sync_values();
+    void rebuild_visible_page();
     void update_optional_tabs();
     void update_clock();
-    void update_topbar_status();
+    [[nodiscard]] bool has_pending_updates() const;
 
     app::AppState& state_;
     platform::IWifiManager& wifi_mgr_;
     platform::IBacklight& backlight_;
     PageId active_page_ = PageId::LockScreen;
     lv_timer_t* poll_timer_ = nullptr;
+    int last_brightness_ = -1;
+
+    /* Lazy per-view rebuild flags (kept until the view becomes visible). */
+    bool control_pending_ = true;
+    bool temps_pending_ = true;
+    bool weather_pending_ = true;
+    bool energy_pending_ = true;
+    bool devices_pending_ = true;
+
+    /* Chrome */
+    TopBarView topbar_;
+    BottomNavView nav_;
+    SleepController sleep_;
 
     /* Top-level views */
     std::unique_ptr<LockScreenView> lockscreen_;
@@ -79,30 +167,6 @@ private:
     std::unique_ptr<EnergyView> energy_view_;
     std::unique_ptr<SettingsView> settings_;
     std::unique_ptr<DeviceDetailModal> device_modal_;
-
-    /* Topbar widgets */
-    lv_obj_t* topbar_ = nullptr;
-    lv_obj_t* ico_top_ = nullptr;
-    lv_obj_t* lbl_top_title_ = nullptr;
-    lv_obj_t* lbl_top_alerts_ = nullptr;
-    lv_obj_t* lbl_top_sync_ = nullptr;
-    lv_obj_t* lbl_top_datetime_ = nullptr;
-    lv_obj_t* ha_status_ico_ = nullptr;
-    lv_obj_t* wifi_status_ico_ = nullptr;
-    int last_ha_icon_state_ = -1;
-    int last_wifi_icon_state_ = -1;
-
-    /* Bottom navigation bar */
-    lv_obj_t* bottom_bar_ = nullptr;
-    lv_obj_t* btn_nav_home_ = nullptr;
-    lv_obj_t* btn_nav_panel_ = nullptr;
-    lv_obj_t* btn_nav_temps_ = nullptr;
-    lv_obj_t* btn_nav_weather_ = nullptr;
-    lv_obj_t* btn_nav_energy_ = nullptr;
-    lv_obj_t* btn_nav_settings_ = nullptr;
-
-    /* Fullscreen sleep wake-absorber overlay */
-    lv_obj_t* sleep_overlay_ = nullptr;
 };
 
 } // namespace ui

@@ -71,15 +71,10 @@ void ControlPanelView::rebuild_type_pills() {
         {DeviceTypeFilter::Vacuums,   icons::kBolt,    i18n::kFilterVacuums,   has_vacuums},
     };
 
-    struct TypeCtx { ControlPanelView* view; DeviceTypeFilter filter; };
     for (const auto& d : defs) {
         if (!d.visible) continue;
-        lv_obj_t* b = theme::make_icon_button(layout_.pills_bar, d.icon, d.label, 0, 40, theme::col_btn());
-        auto* ctx = theme::attach_ctx(b, TypeCtx{this, d.filter});
-        lv_obj_add_event_cb(b, [](lv_event_t* e) {
-            auto* c = static_cast<TypeCtx*>(lv_event_get_user_data(e));
-            c->view->select_type(c->filter);
-        }, LV_EVENT_CLICKED, ctx);
+        lv_obj_t* b = theme::make_filter_pill(layout_.pills_bar, d.icon, d.label);
+        theme::on_click(b, [this, filter = d.filter]() { select_type(filter); });
         type_pills_.push_back(TypePillItem{d.filter, b});
     }
 
@@ -88,9 +83,7 @@ void ControlPanelView::rebuild_type_pills() {
     if (has_lights) {
         lv_obj_t* all_off = theme::make_icon_button(
             layout_.pills_bar, icons::kPower, i18n::kTurnOffAll, 0, 40, theme::col_red_dark());
-        lv_obj_add_event_cb(all_off, [](lv_event_t* e) {
-            static_cast<ControlPanelView*>(lv_event_get_user_data(e))->state_.turn_off_all_lights();
-        }, LV_EVENT_CLICKED, this);
+        theme::on_click(all_off, [this]() { state_.turn_off_all_lights(); });
     }
 }
 
@@ -170,8 +163,7 @@ void ControlPanelView::rebuild_grid() {
 
     highlight_room_nav(room_nav_items_, active_area_id_);
     for (const auto& p : type_pills_) {
-        const bool active = (p.filter == active_type_);
-        lv_obj_set_style_bg_color(p.btn, active ? theme::col_btn_active() : theme::col_btn(), 0);
+        theme::style_filter_pill(p.btn, p.filter == active_type_);
     }
 }
 

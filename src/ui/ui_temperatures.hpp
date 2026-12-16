@@ -8,6 +8,7 @@
 #include "lvgl.h"
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace ui {
@@ -75,6 +76,7 @@ private:
     std::vector<TempsPillItem> pills_;
     std::vector<ThermostatCardView> climate_views_;
     std::vector<TempSensorCardView> sensor_views_;
+    std::unordered_map<std::string, const app::TempSensorEntity*> sensor_index_;
     Deferred refresh_deferred_;
     bool pending_rooms_ = false;
     bool pending_pills_ = false;

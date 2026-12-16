@@ -1,5 +1,6 @@
 #include "ui_widgets.hpp"
 
+#include "../app/entity_labels.hpp"
 #include "../app/i18n.hpp"
 #include "assets/ui_fonts.h"
 #include "ui_device_modal.hpp"
@@ -79,13 +80,7 @@ lv_obj_t* make_modal_card(
     lv_obj_add_flag(card, LV_OBJ_FLAG_CLICKABLE);
 
     if (on_long_press) {
-        struct LpCtx { std::function<void()> cb; };
-        auto* ctx = theme::attach_ctx(card, LpCtx{std::move(on_long_press)});
-        lv_obj_add_event_cb(card, [](lv_event_t* e) {
-            auto* c = static_cast<LpCtx*>(lv_event_get_user_data(e));
-            lv_indev_wait_release(lv_indev_active());
-            if (c->cb) c->cb();
-        }, LV_EVENT_LONG_PRESSED, ctx);
+        theme::on_long_press(card, std::move(on_long_press));
     }
     return card;
 }
@@ -139,28 +134,24 @@ void CoverCardView::sync(const app::CoverEntity& entity) const {
 void ThermostatCardView::sync(const app::ClimateEntity& entity) const {
     if (!current_lbl || !target_lbl || !mode_btn || !mode_lbl) return;
     char buf[48];
-    std::snprintf(buf, sizeof(buf), i18n::kCurrentTempFmt, entity.current_temp);
+    std::snprintf(buf, sizeof(buf), i18n::kCurrentTempUnitFmt, entity.current_temp, "°C");
     lv_label_set_text(current_lbl, buf);
 
-    std::snprintf(buf, sizeof(buf), "%.1f°C", entity.target_temp);
+    std::snprintf(buf, sizeof(buf), i18n::kSensorValueUnitFmt, entity.target_temp, "°C");
     lv_label_set_text(target_lbl, buf);
 
     const bool is_heat = (entity.hvac_mode == "heat");
     const bool is_cool = (entity.hvac_mode == "cool");
     const bool is_off  = (entity.hvac_mode == "off" || entity.hvac_mode.empty());
 
-    const char* mode_txt = i18n::kModeOff;
-    if (is_heat) mode_txt = i18n::kModeHeat;
-    else if (is_cool) mode_txt = i18n::kModeCool;
-    else if (entity.hvac_mode == "auto" || entity.hvac_mode == "heat_cool") mode_txt = i18n::kModeAuto;
-    else if (!is_off) mode_txt = entity.hvac_mode.c_str();
+    const std::string mode_txt = app::hvac_mode_label(entity.hvac_mode);
 
     lv_color_t accent = is_heat ? theme::col_amber() : (is_cool ? theme::col_primary() : theme::col_text_muted());
     lv_color_t btn_bg = is_heat ? theme::col_amber_dark() : (is_off ? theme::col_surface_alt() : theme::col_btn_active());
 
     if (icon_lbl) lv_obj_set_style_text_color(icon_lbl, accent, 0);
     lv_obj_set_style_text_color(target_lbl, is_off ? theme::col_text_muted() : accent, 0);
-    lv_label_set_text(mode_lbl, mode_txt);
+    lv_label_set_text(mode_lbl, mode_txt.c_str());
     lv_obj_set_style_text_color(mode_lbl, is_off ? theme::col_text_muted() : accent, 0);
     lv_obj_set_style_bg_color(mode_btn, btn_bg, 0);
     lv_obj_set_style_border_color(mode_btn, is_off ? theme::col_border() : accent, 0);
@@ -176,25 +167,25 @@ void AlarmCardView::sync(const app::AlarmEntity& entity) const {
 void TempSensorCardView::sync(const app::TempSensorEntity& entity) const {
     if (!value_lbl) return;
     char buf[32];
-    std::snprintf(buf, sizeof(buf), "%.1f %s", entity.value, entity.unit.c_str());
+    std::snprintf(buf, sizeof(buf), i18n::kSensorValueUnitFmt, entity.value, entity.unit.c_str());
     lv_label_set_text(value_lbl, buf);
 }
 
 void VacuumCardView::sync(const app::VacuumEntity& entity) const {
     if (!status_lbl) return;
-    const char* st = i18n::kVacIdle;
+    const std::string st = app::vacuum_state_label(entity.state);
     lv_color_t col = theme::col_text_muted();
-    if (entity.state == "cleaning")       { st = i18n::kVacCleaning;  col = theme::col_green(); }
-    else if (entity.state == "docked")    { st = i18n::kVacDocked;    col = theme::col_primary(); }
-    else if (entity.state == "paused")    { st = i18n::kVacPaused;    col = theme::col_amber(); }
-    else if (entity.state == "returning") { st = i18n::kVacReturning; col = theme::col_amber(); }
-    else if (entity.state == "error")     { st = i18n::kVacError;     col = theme::col_red(); }
+    if (entity.state == "cleaning")       col = theme::col_green();
+    else if (entity.state == "docked")    col = theme::col_primary();
+    else if (entity.state == "paused")    col = theme::col_amber();
+    else if (entity.state == "returning") col = theme::col_amber();
+    else if (entity.state == "error")     col = theme::col_red();
 
-    char buf[48];
+    char buf[64];
     if (entity.battery_level >= 0) {
-        std::snprintf(buf, sizeof(buf), "%s • %d%%", st, entity.battery_level);
+        std::snprintf(buf, sizeof(buf), i18n::kValuePctFmt, st.c_str(), entity.battery_level);
     } else {
-        std::snprintf(buf, sizeof(buf), "%s", st);
+        std::snprintf(buf, sizeof(buf), "%s", st.c_str());
     }
     lv_label_set_text(status_lbl, buf);
     lv_obj_set_style_text_color(status_lbl, col, 0);
@@ -208,7 +199,7 @@ LightCardView create_light_card(
 ) {
     lv_obj_t* btn = lv_button_create(parent);
     theme::style_button_no_press_morph(btn);
-    lv_obj_set_size(btn, 310, 150);
+    lv_obj_set_size(btn, theme::kLightCardW, theme::kLightCardH);
     theme::style_card(btn);
     lv_obj_set_style_pad_all(btn, 20, 0);
     lv_obj_set_flex_flow(btn, LV_FLEX_FLOW_COLUMN);
@@ -260,7 +251,7 @@ CoverCardView create_cover_card(
     const app::CoverEntity& entity,
     DeviceDetailModal* modal
 ) {
-    lv_obj_t* card = make_modal_card(parent, 440, 152, 16,
+    lv_obj_t* card = make_modal_card(parent, theme::kCoverCardW, theme::kCoverCardH, theme::kCardPad,
         modal ? std::function<void()>([modal, id = entity.entity_id]() { modal->open_cover(id); }) : nullptr);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -358,7 +349,7 @@ ThermostatCardView create_thermostat_card(
     const app::ClimateEntity& entity,
     DeviceDetailModal* modal
 ) {
-    lv_obj_t* card = make_modal_card(parent, 494, 176, 18,
+    lv_obj_t* card = make_modal_card(parent, theme::kClimateCardW, theme::kClimateCardH, 18,
         modal ? std::function<void()>([modal, id = entity.entity_id]() { modal->open_climate(id); }) : nullptr);
 
     lv_obj_t* hdr = theme::make_row(card, LV_SIZE_CONTENT, LV_FLEX_ALIGN_SPACE_BETWEEN);
@@ -431,7 +422,7 @@ AlarmCardView create_alarm_card(
     const app::AlarmEntity& entity,
     DeviceDetailModal* modal
 ) {
-    lv_obj_t* card = make_modal_card(parent, 520, 140, 16,
+    lv_obj_t* card = make_modal_card(parent, theme::kAlarmCardW, theme::kAlarmCardH, theme::kCardPad,
         modal ? std::function<void()>([modal, id = entity.entity_id]() { modal->open_alarm_pin(id); }) : nullptr);
 
     lv_obj_t* hdr = theme::make_row(card, 34, LV_FLEX_ALIGN_SPACE_BETWEEN);
@@ -475,13 +466,19 @@ TempSensorCardView create_temp_sensor_card(
     lv_obj_t* parent,
     const app::TempSensorEntity& entity,
     const std::string& area_name,
+    bool show_sensor_name,
     DeviceDetailModal* modal
 ) {
-    lv_obj_t* card = make_modal_card(parent, 324, 146, 16,
+    lv_obj_t* card = make_modal_card(parent, theme::kSensorCardW, theme::kSensorCardH, theme::kCardPad,
         modal ? std::function<void()>([modal, id = entity.entity_id]() { modal->open_history(id); }) : nullptr);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
-    lv_obj_t* hdr = theme::make_row(card, 24, LV_FLEX_ALIGN_START);
+    const bool has_room = !area_name.empty();
+
+    lv_obj_t* top = theme::make_col(card, 2, LV_FLEX_ALIGN_START);
+    lv_obj_set_width(top, LV_PCT(100));
+
+    lv_obj_t* hdr = theme::make_row(top, 30, LV_FLEX_ALIGN_START);
     lv_obj_set_style_pad_column(hdr, 8, 0);
 
     lv_obj_t* ico = lv_label_create(hdr);
@@ -489,19 +486,22 @@ TempSensorCardView create_temp_sensor_card(
     lv_obj_set_style_text_font(ico, &font_feather_22, 0);
     lv_obj_set_style_text_color(ico, theme::col_primary(), 0);
 
+    // Room name is the primary title; falls back to the sensor name when the room is unknown.
     lv_obj_t* title = lv_label_create(hdr);
-    lv_label_set_text(title, entity.name.c_str());
+    lv_label_set_text(title, has_room ? area_name.c_str() : entity.name.c_str());
     lv_obj_set_flex_grow(title, 1);
-    lv_obj_set_height(title, 24);
+    lv_obj_set_height(title, 28);
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(title, &font_inter_18, 0);
-    lv_obj_set_style_text_color(title, theme::col_text_muted(), 0);
+    lv_obj_set_style_text_font(title, &font_inter_24, 0);
+    lv_obj_set_style_text_color(title, theme::col_text(), 0);
 
-    if (!area_name.empty()) {
-        lv_obj_t* area_lbl = lv_label_create(card);
-        lv_label_set_text(area_lbl, area_name.c_str());
-        lv_obj_set_style_text_font(area_lbl, &font_inter_18, 0);
-        lv_obj_set_style_text_color(area_lbl, theme::col_text_muted(), 0);
+    if (has_room && show_sensor_name) {
+        lv_obj_t* sensor_lbl = lv_label_create(top);
+        lv_label_set_text(sensor_lbl, entity.name.c_str());
+        lv_obj_set_width(sensor_lbl, LV_PCT(100));
+        lv_label_set_long_mode(sensor_lbl, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_font(sensor_lbl, &font_inter_18, 0);
+        lv_obj_set_style_text_color(sensor_lbl, theme::col_text_muted(), 0);
     }
 
     lv_obj_t* val = lv_label_create(card);
@@ -520,7 +520,7 @@ VacuumCardView create_vacuum_card(
     const app::VacuumEntity& entity,
     DeviceDetailModal* modal
 ) {
-    lv_obj_t* card = make_modal_card(parent, 440, 140, 16,
+    lv_obj_t* card = make_modal_card(parent, theme::kVacuumCardW, theme::kVacuumCardH, theme::kCardPad,
         modal ? std::function<void()>([modal, id = entity.entity_id]() { modal->open_vacuum(id); }) : nullptr);
 
     lv_obj_t* hdr = theme::make_row(card, 34, LV_FLEX_ALIGN_SPACE_BETWEEN);
@@ -574,9 +574,9 @@ LockCardView create_lock_card(
     DeviceDetailModal* modal
 ) {
     lv_obj_t* card = lv_obj_create(parent);
-    lv_obj_set_size(card, 324, 140);
+    lv_obj_set_size(card, theme::kLockCardW, theme::kLockCardH);
     theme::style_card(card);
-    lv_obj_set_style_pad_all(card, 16, 0);
+    lv_obj_set_style_pad_all(card, theme::kCardPad, 0);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 
@@ -674,9 +674,9 @@ BinarySensorCardView create_binary_sensor_card(
     const std::string& area_name
 ) {
     lv_obj_t* card = lv_obj_create(parent);
-    lv_obj_set_size(card, 324, 132);
+    lv_obj_set_size(card, theme::kBinarySensorCardW, theme::kBinarySensorCardH);
     theme::style_card(card);
-    lv_obj_set_style_pad_all(card, 16, 0);
+    lv_obj_set_style_pad_all(card, theme::kCardPad, 0);
     lv_obj_set_flex_flow(card, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(card, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
 

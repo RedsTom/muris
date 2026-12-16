@@ -123,11 +123,15 @@ AlarmCardView create_alarm_card(
     DeviceDetailModal* modal = nullptr
 );
 
-/** @brief Create a temperature or humidity sensor card (long-press opens 24h history if modal != nullptr). */
+/** @brief Create a temperature or humidity sensor card (long-press opens 24h history if modal != nullptr).
+ *
+ * The room name is the primary title and the sensor name the secondary line
+ * (hidden when show_sensor_name is false, e.g. single sensor in that room). */
 TempSensorCardView create_temp_sensor_card(
     lv_obj_t* parent,
     const app::TempSensorEntity& entity,
     const std::string& area_name = {},
+    bool show_sensor_name = true,
     DeviceDetailModal* modal = nullptr
 );
 

@@ -113,7 +113,7 @@ void TemperaturesView::rebuild_pills() {
     struct PillCtx { TemperaturesView* view; TempsTypeFilter filter; };
     for (const auto& d : defs) {
         if (!d.visible) continue;
-        lv_obj_t* b = theme::make_icon_button(layout_.pills_bar, d.icon, d.label, 0, 40, theme::col_btn());
+        lv_obj_t* b = theme::make_filter_pill(layout_.pills_bar, d.icon, d.label);
         auto* ctx = theme::attach_ctx(b, PillCtx{this, d.filter});
         lv_obj_add_event_cb(b, [](lv_event_t* e) {
             auto* c = static_cast<PillCtx*>(lv_event_get_user_data(e));
@@ -124,8 +124,8 @@ void TemperaturesView::rebuild_pills() {
 
     add_pills_spacer(layout_.pills_bar);
 
-    lv_obj_t* sort_btn = theme::make_icon_button(
-        layout_.pills_bar, icons::kSliders, sort_mode_label(sort_mode_), 0, 40, theme::col_btn());
+    lv_obj_t* sort_btn = theme::make_filter_pill(
+        layout_.pills_bar, icons::kSliders, sort_mode_label(sort_mode_));
     lv_obj_add_event_cb(sort_btn, [](lv_event_t* e) {
         static_cast<TemperaturesView*>(lv_event_get_user_data(e))->cycle_sort();
     }, LV_EVENT_CLICKED, this);
@@ -135,6 +135,9 @@ void TemperaturesView::rebuild_grid() {
     lv_obj_clean(layout_.grid);
     climate_views_.clear();
     sensor_views_.clear();
+    sensor_index_.clear();
+    for (const auto& s : state_.temp_sensors())     sensor_index_[s.entity_id] = &s;
+    for (const auto& h : state_.humidity_sensors()) sensor_index_[h.entity_id] = &h;
 
     const auto matches = [&](const std::string& entity_id, const std::string& area_id) {
         if (state_.is_entity_hidden(entity_id)) return false;
@@ -158,7 +161,9 @@ void TemperaturesView::rebuild_grid() {
         }
     }
 
-    auto append_sensors = [&](TempsTypeFilter filter, const char* title, const std::vector<app::TempSensorEntity>& src) {
+    auto append_sensors = [&](TempsTypeFilter filter, const char* title,
+                              const std::vector<app::TempSensorEntity>& src,
+                              const std::unordered_map<std::string, int>& counts) {
         if (!matches_type(filter)) return;
         std::vector<app::TempSensorEntity> items;
         for (const auto& s : src) {
@@ -168,13 +173,26 @@ void TemperaturesView::rebuild_grid() {
         if (!items.empty()) {
             if (active_type_ == TempsTypeFilter::All) add_grid_section_header(layout_.grid, title);
             for (const auto& s : items) {
-                sensor_views_.push_back(create_temp_sensor_card(layout_.grid, s, state_.area_name(s.area_id), modal_));
+                auto it = counts.find(s.area_id);
+                const bool multiple_in_room = (it != counts.end() && it->second > 1);
+                sensor_views_.push_back(create_temp_sensor_card(
+                    layout_.grid, s, state_.area_name(s.area_id), multiple_in_room, modal_));
             }
         }
     };
 
-    append_sensors(TempsTypeFilter::Temperatures, i18n::kSecTemperatures, state_.temp_sensors());
-    append_sensors(TempsTypeFilter::Humidity,     i18n::kSecHumidity,     state_.humidity_sensors());
+    // Count visible sensors per room and per kind so single-sensor rooms can hide the sensor name.
+    std::unordered_map<std::string, int> temp_counts;
+    std::unordered_map<std::string, int> hum_counts;
+    for (const auto& s : state_.temp_sensors()) {
+        if (!state_.is_entity_hidden(s.entity_id)) ++temp_counts[s.area_id];
+    }
+    for (const auto& h : state_.humidity_sensors()) {
+        if (!state_.is_entity_hidden(h.entity_id)) ++hum_counts[h.area_id];
+    }
+
+    append_sensors(TempsTypeFilter::Temperatures, i18n::kSecTemperatures, state_.temp_sensors(), temp_counts);
+    append_sensors(TempsTypeFilter::Humidity,     i18n::kSecHumidity,     state_.humidity_sensors(), hum_counts);
 
     if (climate_views_.empty() && sensor_views_.empty()) {
         lv_obj_t* empty_lbl = lv_label_create(layout_.grid);
@@ -186,8 +204,7 @@ void TemperaturesView::rebuild_grid() {
 
     highlight_room_nav(room_nav_items_, active_area_id_);
     for (const auto& p : pills_) {
-        const bool active = (p.filter == active_type_);
-        lv_obj_set_style_bg_color(p.btn, active ? theme::col_btn_active() : theme::col_btn(), 0);
+        theme::style_filter_pill(p.btn, p.filter == active_type_);
     }
 }
 
@@ -196,15 +213,8 @@ void TemperaturesView::sync_values() {
         if (const auto* c = state_.find_climate(v.entity_id)) v.sync(*c);
     }
     for (const auto& v : sensor_views_) {
-        bool found = false;
-        for (const auto& s : state_.temp_sensors()) {
-            if (s.entity_id == v.entity_id) { v.sync(s); found = true; break; }
-        }
-        if (!found) {
-            for (const auto& h : state_.humidity_sensors()) {
-                if (h.entity_id == v.entity_id) { v.sync(h); break; }
-            }
-        }
+        auto it = sensor_index_.find(v.entity_id);
+        if (it != sensor_index_.end() && it->second) v.sync(*it->second);
     }
 }
 
