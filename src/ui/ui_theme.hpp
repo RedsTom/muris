@@ -184,6 +184,25 @@ inline lv_obj_t* make_wrap_row(lv_obj_t* parent, lv_coord_t gap = 12) {
     return wrap;
 }
 
+/**
+ * @brief Tune pointer scrolling for a responsive wall-panel touch feel.
+ *
+ * A shorter drag threshold starts moving content sooner, and a faster throw
+ * decay gives a shorter, more controlled glide after release.
+ */
+inline void apply_scroll_feel(lv_indev_t* indev) {
+    if (!indev || lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER) return;
+    lv_indev_set_scroll_limit(indev, 6);
+    lv_indev_set_scroll_throw(indev, 16);
+}
+
+/** @brief Apply the shared scroll feel to every pointer input device currently registered. */
+inline void apply_scroll_feel_all() {
+    for (lv_indev_t* indev = lv_indev_get_next(nullptr); indev; indev = lv_indev_get_next(indev)) {
+        apply_scroll_feel(indev);
+    }
+}
+
 /** @brief Create a scrollable full-width page root positioned between topbar and bottom bar. */
 inline lv_obj_t* make_page_root(
     lv_obj_t* parent,
@@ -200,6 +219,7 @@ inline lv_obj_t* make_page_root(
     lv_obj_set_style_pad_ver(root, pad_ver, 0);
     lv_obj_set_style_pad_row(root, pad_row, 0);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(root, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(root, LV_SCROLLBAR_MODE_AUTO);
     return root;
 }

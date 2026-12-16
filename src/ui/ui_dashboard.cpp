@@ -342,6 +342,7 @@ UiDashboard::UiDashboard(
     platform::IWifiManager& wifi_mgr,
     platform::IBacklight& backlight
 ) : state_(state), wifi_mgr_(wifi_mgr), backlight_(backlight) {
+    theme::apply_scroll_feel_all();
     lv_obj_t* scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, theme::col_bg(), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);

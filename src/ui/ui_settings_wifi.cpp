@@ -44,6 +44,7 @@ lv_obj_t* make_column(lv_obj_t* parent, lv_coord_t width, lv_coord_t pad_row) {
     lv_obj_set_style_pad_all(col, 0, 0);
     lv_obj_set_style_pad_row(col, pad_row, 0);
     lv_obj_set_flex_flow(col, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(col, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(col, LV_SCROLLBAR_MODE_AUTO);
     return col;
 }

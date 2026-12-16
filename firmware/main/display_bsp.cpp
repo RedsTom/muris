@@ -8,6 +8,7 @@
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
 #include "sdkconfig.h"
+#include "ui/ui_theme.hpp"
 
 namespace fw {
 
@@ -208,6 +209,7 @@ bool DisplayBsp::init_touch() {
 
     if (lvgl_port_lock(0)) {
         touch_indev_ = lvgl_port_add_touch(&lv_tp_cfg);
+        ui::theme::apply_scroll_feel(touch_indev_);
         lvgl_port_unlock();
     }
 

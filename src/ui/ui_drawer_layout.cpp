@@ -31,6 +31,7 @@ DrawerLayout create_drawer_layout(lv_obj_t* parent) {
     lv_obj_set_style_pad_ver(l.drawer, 12, 0);
     lv_obj_set_style_pad_row(l.drawer, 0, 0);
     lv_obj_set_flex_flow(l.drawer, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(l.drawer, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(l.drawer, LV_SCROLLBAR_MODE_AUTO);
 
     lv_obj_t* right_area = lv_obj_create(l.root);
@@ -51,6 +52,7 @@ DrawerLayout create_drawer_layout(lv_obj_t* parent) {
     lv_obj_set_style_pad_bottom(l.pills_bar, 10, 0);
     lv_obj_set_style_pad_column(l.pills_bar, 12, 0);
     lv_obj_set_flex_flow(l.pills_bar, LV_FLEX_FLOW_ROW);
+    lv_obj_set_scroll_dir(l.pills_bar, LV_DIR_HOR);
     lv_obj_set_scrollbar_mode(l.pills_bar, LV_SCROLLBAR_MODE_AUTO);
 
     l.grid = lv_obj_create(right_area);
@@ -64,6 +66,7 @@ DrawerLayout create_drawer_layout(lv_obj_t* parent) {
     lv_obj_set_style_pad_column(l.grid, theme::kGridGap, 0);
     lv_obj_set_flex_flow(l.grid, LV_FLEX_FLOW_ROW_WRAP);
     lv_obj_set_flex_align(l.grid, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_scroll_dir(l.grid, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(l.grid, LV_SCROLLBAR_MODE_AUTO);
 
     return l;

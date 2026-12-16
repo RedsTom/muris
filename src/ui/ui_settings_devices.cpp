@@ -80,6 +80,7 @@ SettingsDevicesTab::SettingsDevicesTab(lv_obj_t* parent, app::AppState& state, s
     lv_obj_set_style_pad_column(filters_bar_, 12, 0);
     lv_obj_set_flex_flow(filters_bar_, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(filters_bar_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_scroll_dir(filters_bar_, LV_DIR_HOR);
     lv_obj_set_scrollbar_mode(filters_bar_, LV_SCROLLBAR_MODE_OFF);
 
     devices_list_ = lv_obj_create(root_);

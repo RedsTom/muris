@@ -31,6 +31,7 @@ inline lv_obj_t* make_page_root(lv_obj_t* parent, lv_coord_t pad_all = 28) {
     lv_obj_set_style_pad_row(root, 20, 0);
     lv_obj_set_flex_flow(root, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(root, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
+    lv_obj_set_scroll_dir(root, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(root, LV_SCROLLBAR_MODE_AUTO);
     return root;
 }
