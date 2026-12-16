@@ -1023,11 +1023,24 @@ AppState::BackupResult AppState::import_settings_backup() {
         case SettingsBackupRead::IoError: return BackupResult::IoError;
         case SettingsBackupRead::InvalidFormat: return BackupResult::InvalidFormat;
     }
-    // Backups never contain secrets: keep current HA token and settings PIN.
+    // Backups never contain secrets: keep current HA token, settings PIN and Wi-Fi passwords.
     loaded.ha_token = settings_.ha_token;
     loaded.pin_salt = settings_.pin_salt;
     loaded.pin_hash = settings_.pin_hash;
     loaded.settings_pin = settings_.settings_pin;
+    auto current_wifi_password = [this](const std::string& ssid) -> std::string {
+        for (const auto& p : settings_.wifi_profiles) {
+            if (p.ssid == ssid) return p.password;
+        }
+        if (!ssid.empty() && ssid == settings_.wifi_ssid) return settings_.wifi_password;
+        return {};
+    };
+    if (loaded.wifi_password.empty() && !loaded.wifi_ssid.empty()) {
+        loaded.wifi_password = current_wifi_password(loaded.wifi_ssid);
+    }
+    for (auto& p : loaded.wifi_profiles) {
+        if (p.password.empty()) p.password = current_wifi_password(p.ssid);
+    }
     apply_settings(loaded);
     persist_settings();
     return BackupResult::Ok;

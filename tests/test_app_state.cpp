@@ -64,6 +64,8 @@ TEST_CASE(app_state_backup_export_import) {
     const std::string exported = state.export_settings_json();
     CHECK(exported.find("Home") != std::string::npos);
     CHECK(exported.find("secret-token") == std::string::npos);
+    CHECK(exported.find("\"password\":\"pass\"") == std::string::npos);
+    CHECK(exported.find("\"password\":\"abc\"") == std::string::npos);
     CHECK(exported.find("pin_hash") == std::string::npos || exported.find("\"pin_hash\":\"\"") != std::string::npos);
 
     CHECK(state.export_settings_backup() == AppState::BackupResult::Ok);
@@ -73,6 +75,8 @@ TEST_CASE(app_state_backup_export_import) {
         std::string content((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
         CHECK(content.find("\"wifi_ssid\"") != std::string::npos);
         CHECK(content.find("secret-token") == std::string::npos);
+        CHECK(content.find("\"password\":\"pass\"") == std::string::npos);
+        CHECK(content.find("\"password\":\"abc\"") == std::string::npos);
     }
     state.set_ha_config("http://ha", "new-token", "");
 

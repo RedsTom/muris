@@ -116,7 +116,7 @@ std::string serialize_settings_json(const PersistedSettings& settings, bool incl
     cJSON_AddStringToObject(root.get(), "ha_token", include_secrets ? settings.ha_token.c_str() : "");
     cJSON_AddStringToObject(root.get(), "ha_weather_entity", settings.ha_weather_entity.c_str());
     cJSON_AddStringToObject(root.get(), "wifi_ssid", settings.wifi_ssid.c_str());
-    cJSON_AddStringToObject(root.get(), "wifi_password", settings.wifi_password.c_str());
+    cJSON_AddStringToObject(root.get(), "wifi_password", include_secrets ? settings.wifi_password.c_str() : "");
     cJSON_AddStringToObject(root.get(), "indoor_temp_entity", settings.indoor_temp_entity.c_str());
     cJSON_AddNumberToObject(root.get(), "ui_theme", settings.ui_theme ? 1 : 0);
     cJSON_AddNumberToObject(root.get(), "bottom_nav_hidden_mask", static_cast<double>(settings.bottom_nav_hidden_mask));
@@ -127,7 +127,7 @@ std::string serialize_settings_json(const PersistedSettings& settings, bool incl
         if (p.ssid.empty()) continue;
         cJSON* o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "ssid", p.ssid.c_str());
-        cJSON_AddStringToObject(o, "password", p.password.c_str());
+        cJSON_AddStringToObject(o, "password", include_secrets ? p.password.c_str() : "");
         cJSON_AddItemToArray(wps, o);
     }
     cJSON_AddItemToObject(root.get(), "wifi_profiles", wps);
