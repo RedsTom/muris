@@ -19,7 +19,6 @@ struct PinKey {
     enum class Kind { Digit, Clear, Submit };
     Kind kind = Kind::Digit;
     char digit = '0';
-    const char* label = "";
 };
 
 class PinPromptModalBody final : public IDeviceModalBody {
@@ -53,19 +52,22 @@ public:
             PinKey key;
         };
 
+        static constexpr const char* kDigitLabels[] = {
+            "0", "1", "2", "3", "4", "5", "6", "7", "8", "9"
+        };
+
         for (int r = 0; r < 4; ++r) {
             lv_obj_t* row = theme::make_row(body, 56, LV_FLEX_ALIGN_START);
             lv_obj_set_style_pad_column(row, 10, 0);
             for (int c = 0; c < 3; ++c) {
                 PinKey key;
                 if (r == 3 && c == 0) {
-                    key = PinKey{PinKey::Kind::Clear, 0, i18n::kPinClear};
+                    key = PinKey{PinKey::Kind::Clear, 0};
                 } else if (r == 3 && c == 2) {
-                    key = PinKey{PinKey::Kind::Submit, 0, i18n::kPinOk};
+                    key = PinKey{PinKey::Kind::Submit, 0};
                 } else {
-                    const char digit = static_cast<char>('1' + r * 3 + c);
-                    static constexpr char kDigits[] = "0123456789";
-                    key = PinKey{PinKey::Kind::Digit, digit, &kDigits[digit - '0']};
+                    const char digit = (r == 3) ? '0' : static_cast<char>('1' + r * 3 + c);
+                    key = PinKey{PinKey::Kind::Digit, digit};
                 }
                 const bool is_ok = (key.kind == PinKey::Kind::Submit);
                 const bool is_clr = (key.kind == PinKey::Kind::Clear);
@@ -74,7 +76,11 @@ public:
                 lv_color_t fg = is_ok ? theme::col_green()
                               : (is_clr ? theme::col_text_muted() : theme::col_text());
 
-                lv_obj_t* btn = theme::make_button(row, key.label, 0, 56, bg, &font_inter_24);
+                lv_obj_t* btn = is_ok
+                    ? theme::make_button(row, icons::kCheck, 0, 56, bg, &font_lucide_22)
+                    : (is_clr
+                        ? theme::make_button(row, icons::kDelete, 0, 56, bg, &font_lucide_22)
+                        : theme::make_button(row, kDigitLabels[key.digit - '0'], 0, 56, bg, &font_inter_24));
                 lv_obj_set_flex_grow(btn, 1);
                 if (auto* lbl = lv_obj_get_child(btn, 0)) lv_obj_set_style_text_color(lbl, fg, 0);
 

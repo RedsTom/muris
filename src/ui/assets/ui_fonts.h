@@ -35,6 +35,7 @@ inline constexpr const char* kBot          = "\xEE\x86\xBB"; /* bot e1bb */
 inline constexpr const char* kCheck        = "\xEE\x81\xAC"; /* check e06c */
 inline constexpr const char* kClapperboard = "\xEE\x8A\x9B"; /* clapperboard e29b */
 inline constexpr const char* kClock        = "\xEE\x82\x87"; /* clock e087 */
+inline constexpr const char* kDelete       = "\xEE\x82\xAE"; /* delete e0ae */
 inline constexpr const char* kDoorOpen     = "\xEE\x8F\x9A"; /* door-open e3da */
 inline constexpr const char* kDroplet      = "\xEE\x82\xB4"; /* droplet e0b4 */
 inline constexpr const char* kEye          = "\xEE\x82\xBA"; /* eye e0ba */
