@@ -43,7 +43,12 @@ bool EspWifiManager::init_stack() {
         return false;
     }
 
-    esp_netif_create_default_wifi_sta();
+    esp_netif_t* netif = esp_netif_create_default_wifi_sta();
+    if (!netif) {
+        ESP_LOGE(kTag, "esp_netif_create_default_wifi_sta failed");
+        push_status(false, i18n::kWifiInitError);
+        return false;
+    }
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     err = esp_wifi_init(&cfg);
@@ -65,19 +70,24 @@ bool EspWifiManager::init_stack() {
         ESP_LOGW(kTag, "esp_wifi_set_ps(WIFI_PS_NONE) failed: %s", esp_err_to_name(ps_err));
     }
 
-    initialized_.store(true);
-    ESP_LOGI(kTag, "Wi-Fi stack started");
-
     // All scan/connect control happens on this worker task so the C6 co-processor
     // never receives overlapping scan and connect commands from different tasks.
-    xTaskCreatePinnedToCore(
-        &EspWifiManager::control_task_entry,
-        "muris_wifi_ctrl",
-        6144,
-        this,
-        3,
-        &control_task_,
-        0);
+    TaskHandle_t task = nullptr;
+    if (xTaskCreatePinnedToCore(
+            &EspWifiManager::control_task_entry,
+            "muris_wifi_ctrl",
+            6144,
+            this,
+            3,
+            &task,
+            0) != pdPASS) {
+        ESP_LOGE(kTag, "Failed to create muris_wifi_ctrl task");
+        push_status(false, i18n::kWifiInitError);
+        return false;
+    }
+    control_task_.store(task);
+    initialized_.store(true);
+    ESP_LOGI(kTag, "Wi-Fi stack started");
 
     // Apply any connect request queued before stack was ready
     std::string ssid;
@@ -112,7 +122,6 @@ void EspWifiManager::set_link_callback(LinkCallback cb) {
     std::lock_guard<std::mutex> lock(mutex_);
     on_link_ = std::move(cb);
     last_queued_signal_ = -2;
-    rssi_poll_div_ = 67;
 }
 
 bool EspWifiManager::start_scan() {
@@ -121,8 +130,8 @@ bool EspWifiManager::start_scan() {
         return false;
     }
     if (scan_in_progress_.load() || pending_scan_.exchange(true)) return false;
-    if (control_task_) {
-        xTaskNotifyGive(control_task_);
+    if (TaskHandle_t task = control_task_.load()) {
+        xTaskNotifyGive(task);
     }
     return true;
 }
@@ -139,8 +148,10 @@ bool EspWifiManager::connect(const std::string& ssid, const std::string& passwor
         has_pending_connect_ = true;
     }
 
-    if (initialized_.load() && control_task_) {
-        xTaskNotifyGive(control_task_);
+    if (initialized_.load()) {
+        if (TaskHandle_t task = control_task_.load()) {
+            xTaskNotifyGive(task);
+        }
     }
     return true;
 }
@@ -150,8 +161,26 @@ void EspWifiManager::control_task_entry(void* arg) {
 }
 
 void EspWifiManager::control_task() {
+    uint32_t backoff_ms = 1000;
+    bool reconnect_waiting = false;
+    TickType_t next_reconnect_tick = 0;
+
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        TickType_t wait_ticks = pdMS_TO_TICKS(1000);
+        if (reconnect_waiting) {
+            const TickType_t now = xTaskGetTickCount();
+            const int32_t remaining = static_cast<int32_t>(next_reconnect_tick - now);
+            if (remaining <= 0) {
+                wait_ticks = 0;
+            } else if (static_cast<TickType_t>(remaining) < wait_ticks) {
+                wait_ticks = static_cast<TickType_t>(remaining);
+            }
+        }
+
+        if (wait_ticks > 0) {
+            ulTaskNotifyTake(pdTRUE, wait_ticks);
+        }
+
         for (;;) {
             std::string ssid;
             std::string pass;
@@ -166,6 +195,9 @@ void EspWifiManager::control_task() {
                 }
             }
             if (do_connect) {
+                reconnect_requested_.store(false);
+                reconnect_waiting = false;
+                backoff_ms = 1000;
                 if (!ssid.empty()) run_connect(ssid, pass);
                 continue;
             }
@@ -174,6 +206,35 @@ void EspWifiManager::control_task() {
                 continue;
             }
             break;
+        }
+
+        if (connected_.load()) {
+            backoff_ms = 1000;
+            reconnect_waiting = false;
+            sample_link_quality();
+        } else {
+            if (reconnect_requested_.exchange(false) && auto_reconnect_.load()) {
+                reconnect_waiting = true;
+                next_reconnect_tick = xTaskGetTickCount() + pdMS_TO_TICKS(backoff_ms);
+                ESP_LOGW(kTag, "Scheduling Wi-Fi reconnect in %lu ms",
+                         static_cast<unsigned long>(backoff_ms));
+                backoff_ms = std::min<uint32_t>(backoff_ms * 2, 15000);
+            }
+            if (reconnect_waiting && auto_reconnect_.load()) {
+                const TickType_t now = xTaskGetTickCount();
+                if (static_cast<int32_t>(now - next_reconnect_tick) >= 0) {
+                    reconnect_waiting = false;
+                    ESP_LOGI(kTag, "Reconnecting Wi-Fi...");
+                    const esp_err_t err = esp_wifi_connect();
+                    if (err != ESP_OK) {
+                        ESP_LOGW(kTag, "esp_wifi_connect retry failed: %s", esp_err_to_name(err));
+                        reconnect_requested_.store(true);
+                    }
+                }
+            } else if (!auto_reconnect_.load()) {
+                reconnect_waiting = false;
+                backoff_ms = 1000;
+            }
         }
     }
 }
@@ -194,10 +255,10 @@ void EspWifiManager::run_scan() {
 
 void EspWifiManager::run_connect(const std::string& ssid, const std::string& password) {
     wifi_config_t wifi_cfg = {};
-    std::strncpy(reinterpret_cast<char*>(wifi_cfg.sta.ssid),
-                 ssid.c_str(), sizeof(wifi_cfg.sta.ssid) - 1);
-    std::strncpy(reinterpret_cast<char*>(wifi_cfg.sta.password),
-                 password.c_str(), sizeof(wifi_cfg.sta.password) - 1);
+    const size_t ssid_len = std::min(ssid.size(), sizeof(wifi_cfg.sta.ssid));
+    std::memcpy(wifi_cfg.sta.ssid, ssid.data(), ssid_len);
+    const size_t pass_len = std::min(password.size(), sizeof(wifi_cfg.sta.password));
+    std::memcpy(wifi_cfg.sta.password, password.data(), pass_len);
     wifi_cfg.sta.threshold.authmode = password.empty() ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK;
 
     // Disable auto-retry while switching networks so the old DISCONNECTED event
@@ -231,8 +292,6 @@ void EspWifiManager::run_connect(const std::string& ssid, const std::string& pas
 }
 
 void EspWifiManager::poll() {
-    sample_link_quality();
-
     std::vector<StatusEvent> statuses;
     std::vector<ScanEvent> scans;
     std::string ip_ready;
@@ -277,10 +336,13 @@ void EspWifiManager::handle_wifi_event(int32_t id, void*) {
         connected_.store(false);
         disconnect_seen_.store(true);
         if (auto_reconnect_.load()) {
-            ESP_LOGW(kTag, "Wi-Fi disconnected, retrying...");
+            ESP_LOGW(kTag, "Wi-Fi disconnected, scheduling reconnect...");
             push_status(false, i18n::kWifiDisconnected);
             queue_signal(-1);
-            esp_wifi_connect();
+            reconnect_requested_.store(true);
+            if (TaskHandle_t task = control_task_.load()) {
+                xTaskNotifyGive(task);
+            }
         }
     } else if (id == WIFI_EVENT_STA_CONNECTED) {
         wifi_ap_record_t ap = {};
@@ -331,7 +393,7 @@ void EspWifiManager::handle_wifi_event(int32_t id, void*) {
             push_scan(false, {}, i18n::kWifiScanEmpty);
         }
         scan_in_progress_.store(false);
-        if (control_task_) xTaskNotifyGive(control_task_);
+        if (TaskHandle_t task = control_task_.load()) xTaskNotifyGive(task);
     }
 }
 
@@ -400,17 +462,7 @@ void EspWifiManager::queue_signal(int signal_percent) {
 }
 
 void EspWifiManager::sample_link_quality() {
-    if (!initialized_.load()) return;
-
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (!on_link_) return;
-        if (rssi_poll_div_ < 67) {
-            ++rssi_poll_div_;
-            return;
-        }
-        rssi_poll_div_ = 0;
-    }
+    if (!initialized_.load() || !connected_.load()) return;
 
     int signal = -1;
     wifi_ap_record_t ap = {};

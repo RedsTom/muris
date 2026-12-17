@@ -3,8 +3,10 @@
 #include <string>
 #include <vector>
 
+#include "esp_app_format.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
+#include "esp_ota_ops.h"
 #include "esp_spiffs.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -177,19 +179,33 @@ extern "C" void app_main(void) {
     lvgl_port_unlock();
 
     // Turn on backlight at saved brightness
-    ctx->backlight.set_awake(true);
     ctx->backlight.set_brightness(static_cast<uint8_t>(ctx->app_state->brightness()));
+    ctx->backlight.set_awake(true);
+
+    // Mark OTA image valid once UI initialization has succeeded
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    esp_ota_img_states_t ota_state = ESP_OTA_IMG_UNDEFINED;
+    if (running && esp_ota_get_state_partition(running, &ota_state) == ESP_OK &&
+        ota_state == ESP_OTA_IMG_PENDING_VERIFY) {
+        if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
+            ESP_LOGI(kTag, "OTA image verified; rollback cancelled");
+        } else {
+            ESP_LOGW(kTag, "esp_ota_mark_app_valid_cancel_rollback failed");
+        }
+    }
 
     // Initialize GSL3680 touch + ESP-Hosted Wi-Fi asynchronously on Core 0
     // so the UI is visible immediately and never stalls during I2C FW upload or C6 SDIO boot.
-    xTaskCreatePinnedToCore(
-        peripheral_init_task,
-        "muris_periph_init",
-        8192,
-        ctx,
-        4,
-        nullptr,
-        0);
+    if (xTaskCreatePinnedToCore(
+            peripheral_init_task,
+            "muris_periph_init",
+            8192,
+            ctx,
+            4,
+            nullptr,
+            0) != pdPASS) {
+        ESP_LOGE(kTag, "Failed to create muris_periph_init task");
+    }
 
     ESP_LOGI(kTag, "UI live; background touch & Wi-Fi initialization started");
 }

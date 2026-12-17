@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <deque>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -77,9 +78,13 @@ private:
     std::mutex rx_mutex_;
     std::string rx_fragment_;
     bool rx_oversized_ = false;
-    std::vector<std::string> pending_messages_;
+    std::deque<std::string> pending_messages_;
     std::atomic<int> rx_cur_bytes_{0};
     std::atomic<int> rx_total_bytes_{0};
+
+    // Outbound TX queue (protected by tx_mutex_, drained on Core 0 lifecycle task)
+    std::mutex tx_mutex_;
+    std::deque<std::string> tx_queue_;
 
     struct ConnEvent {
         ha::HaConnState state = ha::HaConnState::Disconnected;

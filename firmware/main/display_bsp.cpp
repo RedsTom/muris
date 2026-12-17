@@ -4,6 +4,7 @@
 
 #include "driver/gpio.h"
 #include "esp_lcd_jd9365.h"
+#include "esp_lcd_mipi_dsi.h"
 #include "esp_lcd_touch_gsl3680.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
@@ -96,16 +97,33 @@ bool DisplayBsp::init_display() {
         return false;
     }
 
-    ESP_ERROR_CHECK(esp_lcd_panel_reset(panel_));
-    ESP_ERROR_CHECK(esp_lcd_panel_init(panel_));
-    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel_, true));
+    err = esp_lcd_panel_reset(panel_);
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "esp_lcd_panel_reset failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    err = esp_lcd_panel_init(panel_);
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "esp_lcd_panel_init failed: %s", esp_err_to_name(err));
+        return false;
+    }
+    err = esp_lcd_panel_disp_on_off(panel_, true);
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "esp_lcd_panel_disp_on_off failed: %s", esp_err_to_name(err));
+        return false;
+    }
+
+    err = esp_lcd_dpi_panel_enable_dma2d(panel_);
+    if (err != ESP_OK) {
+        ESP_LOGW(kTag, "esp_lcd_dpi_panel_enable_dma2d failed: %s", esp_err_to_name(err));
+    }
 
     // Start esp_lvgl_port task pinned to Core 1 with generous stack for C++17 UI & PNG decoding
     lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
     lvgl_cfg.task_priority = 5;
     lvgl_cfg.task_stack = 16384;
     lvgl_cfg.task_affinity = 1;
-    lvgl_cfg.timer_period_ms = 5;
+    lvgl_cfg.timer_period_ms = 2;
     err = lvgl_port_init(&lvgl_cfg);
     if (err != ESP_OK) {
         ESP_LOGE(kTag, "lvgl_port_init failed: %s", esp_err_to_name(err));
@@ -139,6 +157,8 @@ bool DisplayBsp::init_display() {
     if (lvgl_port_lock(0)) {
         lv_display_set_rotation(disp_, kLandscapeRotation);
         lvgl_port_unlock();
+    } else {
+        ESP_LOGW(kTag, "lvgl_port_lock failed; display rotation not set");
     }
 
     ESP_LOGI(kTag, "JD9365 MIPI-DSI display ready (1280x800 landscape via PPA)");

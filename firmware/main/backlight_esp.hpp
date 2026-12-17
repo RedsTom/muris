@@ -22,7 +22,7 @@ private:
     void apply_pwm();
 
     bool initialized_ = false;
-    bool awake_ = true;
+    bool awake_ = false;
     uint8_t brightness_ = 85;
 };
 

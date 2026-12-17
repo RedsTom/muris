@@ -1,6 +1,7 @@
 #include "settings_store_nvs.hpp"
 
 #include <cstring>
+#include <mutex>
 #include <string>
 #include "esp_log.h"
 #include "esp_mac.h"
@@ -21,11 +22,13 @@ constexpr size_t kHeaderLen = sizeof(kMagic) + kNonceLen;
 constexpr size_t kKeyLen = 32;
 
 void ensure_crypto() {
-    static bool ready = false;
-    if (!ready) {
-        psa_crypto_init();
-        ready = true;
-    }
+    static std::once_flag once;
+    std::call_once(once, []() {
+        const psa_status_t st = psa_crypto_init();
+        if (st != PSA_SUCCESS) {
+            ESP_LOGE(kTag, "psa_crypto_init failed: %d", static_cast<int>(st));
+        }
+    });
 }
 
 void derive_key(unsigned char key[kKeyLen]) {

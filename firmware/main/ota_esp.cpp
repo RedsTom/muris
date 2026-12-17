@@ -10,8 +10,10 @@
 #include "freertos/task.h"
 #include "psa/crypto.h"
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
+#include <vector>
 
 namespace fw {
 
@@ -30,6 +32,10 @@ struct ManifestJob {
     EspOtaPlatform* platform;
     std::string url;
 };
+
+bool is_https_url(const std::string& url) {
+    return url.size() >= 8 && strncasecmp(url.c_str(), "https://", 8) == 0;
+}
 
 // Open the request and follow HTTP 3xx redirects (GitHub release assets redirect
 // to objects.githubusercontent.com). The low-level open/fetch_headers API does
@@ -57,6 +63,12 @@ bool http_open_following_redirects(
                 error = "redirect failed";
                 return false;
             }
+            char redir_url[512] = {};
+            if (esp_http_client_get_url(client, redir_url, sizeof(redir_url)) != ESP_OK ||
+                !is_https_url(redir_url)) {
+                error = "non-https redirect rejected";
+                return false;
+            }
             esp_http_client_close(client);
             esp_http_client_prepare(client);
             continue;
@@ -70,6 +82,10 @@ bool http_open_following_redirects(
 }
 
 bool http_get(const std::string& url, int timeout_ms, std::string& body, std::string& error) {
+    if (!is_https_url(url)) {
+        error = "https required";
+        return false;
+    }
     esp_http_client_config_t cfg = {};
     cfg.url = url.c_str();
     cfg.method = HTTP_METHOD_GET;
@@ -91,13 +107,24 @@ bool http_get(const std::string& url, int timeout_ms, std::string& body, std::st
     }
     body.clear();
     char buf[1024];
+    bool read_error = false;
     while (body.size() < kMaxManifestBytes) {
-        const int n = esp_http_client_read(client, buf, sizeof(buf));
-        if (n <= 0) break;
+        const int to_read = static_cast<int>(
+            std::min(sizeof(buf), kMaxManifestBytes - body.size()));
+        const int n = esp_http_client_read(client, buf, to_read);
+        if (n < 0) {
+            read_error = true;
+            break;
+        }
+        if (n == 0) break;
         body.append(buf, static_cast<size_t>(n));
     }
     esp_http_client_close(client);
     esp_http_client_cleanup(client);
+    if (read_error) {
+        error = "http read failed";
+        return false;
+    }
     if (body.empty()) {
         error = "empty manifest";
         return false;
@@ -126,6 +153,10 @@ bool EspOtaPlatform::fetch_manifest(const std::string& url, std::string& body, s
 }
 
 bool EspOtaPlatform::start_manifest_fetch(const std::string& url, std::string& error) {
+    if (!is_https_url(url)) {
+        error = "https required";
+        return false;
+    }
     if (check_running_.exchange(true)) {
         error = "already running";
         return false;
@@ -139,7 +170,7 @@ bool EspOtaPlatform::start_manifest_fetch(const std::string& url, std::string& e
     }
     auto* job = new ManifestJob{this, url};
     // TLS handshake + certificate bundle need more than 8 KB of stack on ESP32-P4.
-    if (xTaskCreate(&EspOtaPlatform::manifest_task, "muris_ota_check", 16384, job, 3, nullptr) != pdPASS) {
+    if (xTaskCreatePinnedToCore(&EspOtaPlatform::manifest_task, "muris_ota_check", 16384, job, 3, nullptr, 0) != pdPASS) {
         delete job;
         check_running_.store(false);
         error = "task create failed";
@@ -180,6 +211,10 @@ std::string EspOtaPlatform::manifest_fetch_error() const {
 }
 
 bool EspOtaPlatform::start_install(const std::string& url, const std::string& sha256, std::string& error) {
+    if (!is_https_url(url)) {
+        error = "https required";
+        return false;
+    }
     if (running_.exchange(true)) {
         error = "already running";
         return false;
@@ -192,7 +227,7 @@ bool EspOtaPlatform::start_install(const std::string& url, const std::string& sh
         error_.clear();
     }
     auto* job = new InstallJob{this, url, sha256};
-    if (xTaskCreate(&EspOtaPlatform::install_task, "muris_ota", 16384, job, 3, nullptr) != pdPASS) {
+    if (xTaskCreatePinnedToCore(&EspOtaPlatform::install_task, "muris_ota", 16384, job, 3, nullptr, 0) != pdPASS) {
         delete job;
         running_.store(false);
         error = "task create failed";
@@ -251,18 +286,39 @@ void EspOtaPlatform::install_task(void* arg) {
         return;
     }
 
+    if (psa_crypto_init() != PSA_SUCCESS) {
+        esp_ota_abort(ota);
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        fail("psa_crypto_init failed");
+        return;
+    }
+
     psa_hash_operation_t sha = PSA_HASH_OPERATION_INIT;
-    psa_hash_setup(&sha, PSA_ALG_SHA_256);
+    if (psa_hash_setup(&sha, PSA_ALG_SHA_256) != PSA_SUCCESS) {
+        esp_ota_abort(ota);
+        esp_http_client_close(client);
+        esp_http_client_cleanup(client);
+        fail("sha256 setup failed");
+        return;
+    }
 
     size_t total = 0;
-    char buf[4096];
+    std::vector<char> buf(4096);
     bool read_error = false;
     while (true) {
-        const int n = esp_http_client_read(client, buf, sizeof(buf));
+        const int n = esp_http_client_read(client, buf.data(), static_cast<int>(buf.size()));
         if (n < 0) { read_error = true; break; }
         if (n == 0) break;
-        psa_hash_update(&sha, reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(n));
-        err = esp_ota_write(ota, buf, static_cast<size_t>(n));
+        if (psa_hash_update(&sha, reinterpret_cast<const uint8_t*>(buf.data()), static_cast<size_t>(n)) != PSA_SUCCESS) {
+            psa_hash_abort(&sha);
+            esp_ota_abort(ota);
+            esp_http_client_close(client);
+            esp_http_client_cleanup(client);
+            fail("sha256 update failed");
+            return;
+        }
+        err = esp_ota_write(ota, buf.data(), static_cast<size_t>(n));
         if (err != ESP_OK) {
             psa_hash_abort(&sha);
             esp_ota_abort(ota);

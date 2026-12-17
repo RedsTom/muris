@@ -57,7 +57,8 @@ private:
     std::atomic<bool> pending_scan_{false};
     std::atomic<bool> auto_reconnect_{false};
     std::atomic<bool> disconnect_seen_{false};
-    TaskHandle_t control_task_ = nullptr;
+    std::atomic<bool> reconnect_requested_{false};
+    std::atomic<TaskHandle_t> control_task_{nullptr};
 
     ScanCallback on_scan_;
     StatusCallback on_status_;
@@ -82,7 +83,6 @@ private:
     int pending_signal_ = -1;
     int last_queued_signal_ = -2;
     bool has_pending_signal_ = false;
-    int rssi_poll_div_ = 0;
 
     std::string pending_connect_ssid_;
     std::string pending_connect_pass_;

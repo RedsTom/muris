@@ -3,26 +3,34 @@
 #include <algorithm>
 #include "app/i18n.hpp"
 #include "esp_log.h"
+#include "esp_timer.h"
 
 namespace fw {
 
 namespace {
 constexpr const char* kTag = "ha_client_esp";
 constexpr size_t kMaxRxMessageBytes = 3 * 1024 * 1024;
+constexpr size_t kMaxPendingMessages = 64;
+constexpr size_t kMaxTxQueue = 64;
+constexpr int kMaxPollMsgsPerTick = 4;
+constexpr int64_t kMaxPollBudgetUs = 6000;
 }
 
 EspHaClient::EspHaClient()
     : protocol_([this](const std::string& json) { return send_text(json); }) {
     // The lifecycle task runs for the whole process lifetime (RuntimeContext is
     // static and never destroyed), so it is intentionally not joined in the destructor.
-    xTaskCreatePinnedToCore(
-        &EspHaClient::lifecycle_task_entry,
-        "ha_ws_lifecycle",
-        6144,
-        this,
-        4,
-        &lifecycle_task_,
-        0);
+    if (xTaskCreatePinnedToCore(
+            &EspHaClient::lifecycle_task_entry,
+            "ha_ws_lifecycle",
+            6144,
+            this,
+            4,
+            &lifecycle_task_,
+            0) != pdPASS) {
+        ESP_LOGE(kTag, "Failed to create ha_ws_lifecycle task");
+        lifecycle_task_ = nullptr;
+    }
 }
 
 EspHaClient::~EspHaClient() {
@@ -48,9 +56,14 @@ bool EspHaClient::connect(const std::string& ws_url, const std::string& token) {
 
     {
         std::lock_guard<std::mutex> lock(rx_mutex_);
-        rx_fragment_.clear();
+        std::string().swap(rx_fragment_);
+        rx_oversized_ = false;
         pending_messages_.clear();
         pending_conn_events_.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(tx_mutex_);
+        tx_queue_.clear();
     }
     rx_cur_bytes_.store(0);
     rx_total_bytes_.store(0);
@@ -97,9 +110,14 @@ void EspHaClient::disconnect() {
     }
     {
         std::lock_guard<std::mutex> lock(rx_mutex_);
-        rx_fragment_.clear();
+        std::string().swap(rx_fragment_);
+        rx_oversized_ = false;
         pending_messages_.clear();
         pending_conn_events_.clear();
+    }
+    {
+        std::lock_guard<std::mutex> lock(tx_mutex_);
+        tx_queue_.clear();
     }
     rx_cur_bytes_.store(0);
     rx_total_bytes_.store(0);
@@ -138,78 +156,104 @@ void EspHaClient::lifecycle_loop() {
     while (true) {
         ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 
-        while (true) {
-            const uint32_t target_gen = conn_gen_.load();
-            bool want_conn = false;
-            std::string url;
-            {
-                std::lock_guard<std::mutex> lock(cmd_mutex_);
-                want_conn = want_connected_;
-                url = ws_url_;
-            }
-
-            if (active_gen == target_gen) {
-                break;
-            }
-            active_gen = target_gen;
-
-            // Safely tear down any previous WebSocket client off the UI thread
-            {
-                std::unique_lock<std::mutex> lock(client_mutex_);
-                destroy_client_locked(lock);
-            }
-
-            if (!want_conn || url.empty()) {
-                continue;
-            }
-
-            // If another connect/disconnect arrived while tearing down, loop immediately
-            if (conn_gen_.load() != target_gen) {
-                continue;
-            }
-
-            esp_websocket_client_config_t ws_cfg = {};
-            ws_cfg.uri = url.c_str();
-            ws_cfg.buffer_size = 32768;
-            ws_cfg.task_stack = 12288;
-            ws_cfg.reconnect_timeout_ms = 5000;
-            ws_cfg.network_timeout_ms = 30000;
-            ws_cfg.ping_interval_sec = 60;
-            ws_cfg.pingpong_timeout_sec = 30;
-            ws_cfg.keep_alive_enable = true;
-            ws_cfg.keep_alive_idle = 15;
-            ws_cfg.keep_alive_interval = 5;
-            ws_cfg.keep_alive_count = 3;
-            ws_cfg.disable_auto_reconnect = false;
-
-            esp_websocket_client_handle_t new_client = esp_websocket_client_init(&ws_cfg);
-            if (!new_client) {
-                ESP_LOGE(kTag, "esp_websocket_client_init failed");
-                std::lock_guard<std::mutex> lock(rx_mutex_);
-                if (conn_gen_.load() == target_gen) {
-                    pending_conn_events_.push_back({ha::HaConnState::Error, i18n::kHaWsInitError});
+        for (;;) {
+            while (active_gen != conn_gen_.load()) {
+                const uint32_t target_gen = conn_gen_.load();
+                bool want_conn = false;
+                std::string url;
+                {
+                    std::lock_guard<std::mutex> lock(cmd_mutex_);
+                    want_conn = want_connected_;
+                    url = ws_url_;
                 }
-                continue;
-            }
 
-            handler_ctx_ = WsHandlerCtx{this, target_gen};
-            esp_websocket_register_events(new_client, WEBSOCKET_EVENT_ANY,
-                                          &EspHaClient::ws_event_handler, &handler_ctx_);
+                active_gen = target_gen;
 
-            esp_err_t err = esp_websocket_client_start(new_client);
-            if (err != ESP_OK) {
-                ESP_LOGE(kTag, "esp_websocket_client_start failed: %s", esp_err_to_name(err));
-                esp_websocket_client_destroy(new_client);
-                std::lock_guard<std::mutex> lock(rx_mutex_);
-                if (conn_gen_.load() == target_gen) {
-                    pending_conn_events_.push_back({ha::HaConnState::Error, i18n::kHaWsStartError});
+                // Safely tear down any previous WebSocket client off the UI thread
+                {
+                    std::unique_lock<std::mutex> lock(client_mutex_);
+                    destroy_client_locked(lock);
                 }
-                continue;
+
+                if (!want_conn || url.empty()) {
+                    continue;
+                }
+
+                // If another connect/disconnect arrived while tearing down, loop immediately
+                if (conn_gen_.load() != target_gen) {
+                    continue;
+                }
+
+                esp_websocket_client_config_t ws_cfg = {};
+                ws_cfg.uri = url.c_str();
+                ws_cfg.buffer_size = 32768;
+                ws_cfg.task_stack = 12288;
+                ws_cfg.reconnect_timeout_ms = 5000;
+                ws_cfg.network_timeout_ms = 30000;
+                ws_cfg.ping_interval_sec = 60;
+                ws_cfg.pingpong_timeout_sec = 30;
+                ws_cfg.keep_alive_enable = true;
+                ws_cfg.keep_alive_idle = 15;
+                ws_cfg.keep_alive_interval = 5;
+                ws_cfg.keep_alive_count = 3;
+                ws_cfg.disable_auto_reconnect = false;
+
+                esp_websocket_client_handle_t new_client = esp_websocket_client_init(&ws_cfg);
+                if (!new_client) {
+                    ESP_LOGE(kTag, "esp_websocket_client_init failed");
+                    std::lock_guard<std::mutex> lock(rx_mutex_);
+                    if (conn_gen_.load() == target_gen) {
+                        pending_conn_events_.push_back({ha::HaConnState::Error, i18n::kHaWsInitError});
+                    }
+                    continue;
+                }
+
+                handler_ctx_ = WsHandlerCtx{this, target_gen};
+                esp_websocket_register_events(new_client, WEBSOCKET_EVENT_ANY,
+                                              &EspHaClient::ws_event_handler, &handler_ctx_);
+
+                esp_err_t err = esp_websocket_client_start(new_client);
+                if (err != ESP_OK) {
+                    ESP_LOGE(kTag, "esp_websocket_client_start failed: %s", esp_err_to_name(err));
+                    esp_websocket_client_destroy(new_client);
+                    std::lock_guard<std::mutex> lock(rx_mutex_);
+                    if (conn_gen_.load() == target_gen) {
+                        pending_conn_events_.push_back({ha::HaConnState::Error, i18n::kHaWsStartError});
+                    }
+                    continue;
+                }
+
+                {
+                    std::lock_guard<std::mutex> lock(client_mutex_);
+                    client_ = new_client;
+                }
             }
 
+            std::string tx_msg;
             {
-                std::lock_guard<std::mutex> lock(client_mutex_);
-                client_ = new_client;
+                std::lock_guard<std::mutex> lock(tx_mutex_);
+                if (tx_queue_.empty()) {
+                    break;
+                }
+                tx_msg = std::move(tx_queue_.front());
+                tx_queue_.pop_front();
+            }
+
+            std::lock_guard<std::mutex> lock(client_mutex_);
+            if (!client_ || !esp_websocket_client_is_connected(client_)) {
+                ESP_LOGW(kTag, "WS tx skipped (not connected)");
+                continue;
+            }
+            if (tx_msg.find("access_token") == std::string::npos) {
+                ESP_LOGI(kTag, "WS tx (%u B): %.90s",
+                         static_cast<unsigned>(tx_msg.size()), tx_msg.c_str());
+            } else {
+                ESP_LOGI(kTag, "WS tx: auth (redacted)");
+            }
+            const int sent = esp_websocket_client_send_text(
+                client_, tx_msg.c_str(), static_cast<int>(tx_msg.size()), pdMS_TO_TICKS(2000));
+            if (sent < 0) {
+                ESP_LOGE(kTag, "WS tx failed: sent=%d", sent);
             }
         }
     }
@@ -217,11 +261,9 @@ void EspHaClient::lifecycle_loop() {
 
 void EspHaClient::poll() {
     std::vector<ConnEvent> conn_events;
-    std::vector<std::string> messages;
     {
         std::lock_guard<std::mutex> lock(rx_mutex_);
         conn_events.swap(pending_conn_events_);
-        messages.swap(pending_messages_);
     }
 
     for (const auto& ev : conn_events) {
@@ -230,8 +272,22 @@ void EspHaClient::poll() {
             on_conn_(ev.state, ev.detail);
         }
     }
-    for (auto& msg : messages) {
+
+    const int64_t start_us = esp_timer_get_time();
+    for (int i = 0; i < kMaxPollMsgsPerTick; ++i) {
+        std::string msg;
+        {
+            std::lock_guard<std::mutex> lock(rx_mutex_);
+            if (pending_messages_.empty()) {
+                break;
+            }
+            msg = std::move(pending_messages_.front());
+            pending_messages_.pop_front();
+        }
         protocol_.handle_message(std::move(msg)); // payload freed right after parse
+        if (esp_timer_get_time() - start_us >= kMaxPollBudgetUs) {
+            break;
+        }
     }
     protocol_.pump_pending_states(40);
 }
@@ -288,7 +344,8 @@ void EspHaClient::handle_ws_event(uint32_t gen, int32_t event_id,
             ESP_LOGI(kTag, "WebSocket connected");
             std::lock_guard<std::mutex> lock(rx_mutex_);
             if (gen != conn_gen_.load()) break;
-            rx_fragment_.clear();
+            std::string().swap(rx_fragment_);
+            rx_oversized_ = false;
             pending_conn_events_.push_back({ha::HaConnState::Authenticating, i18n::kConnAuthenticating});
             break;
         }
@@ -300,7 +357,8 @@ void EspHaClient::handle_ws_event(uint32_t gen, int32_t event_id,
             rx_total_bytes_.store(0);
             std::lock_guard<std::mutex> lock(rx_mutex_);
             if (gen != conn_gen_.load()) break;
-            rx_fragment_.clear();
+            std::string().swap(rx_fragment_);
+            rx_oversized_ = false;
             pending_conn_events_.push_back({ha::HaConnState::Disconnected, i18n::kConnDisconnected});
             break;
         }
@@ -321,7 +379,10 @@ void EspHaClient::handle_ws_event(uint32_t gen, int32_t event_id,
             break;
         }
         case WEBSOCKET_EVENT_DATA: {
-            if (!data || !data->data_ptr || data->data_len <= 0) {
+            if (!data || data->data_len < 0) {
+                break;
+            }
+            if (data->data_len > 0 && !data->data_ptr) {
                 break;
             }
             if (data->op_code != 0x01 && data->op_code != 0x00) {
@@ -332,7 +393,7 @@ void EspHaClient::handle_ws_event(uint32_t gen, int32_t event_id,
             if (gen != conn_gen_.load()) break;
             const size_t prev_step = rx_fragment_.size() / 16384;
             if (data->op_code == 0x01 && data->payload_offset == 0) {
-                rx_fragment_.clear();
+                std::string().swap(rx_fragment_);
                 rx_oversized_ = false;
                 if (data->payload_len > 0 && static_cast<size_t>(data->payload_len) <= kMaxRxMessageBytes) {
                     rx_fragment_.reserve(static_cast<size_t>(data->payload_len));
@@ -341,21 +402,23 @@ void EspHaClient::handle_ws_event(uint32_t gen, int32_t event_id,
                     ESP_LOGI(kTag, "WS rx start: total=%d bytes (first chunk=%d)", data->payload_len, data->data_len);
                 }
             }
-            if (rx_fragment_.size() + static_cast<size_t>(data->data_len) <= kMaxRxMessageBytes) {
-                rx_fragment_.append(data->data_ptr, static_cast<size_t>(data->data_len));
-                rx_cur_bytes_.store(static_cast<int>(rx_fragment_.size()));
-                const int frame_total = (data->payload_len > 0) ? data->payload_len : static_cast<int>(rx_fragment_.size());
-                rx_total_bytes_.store(std::max(frame_total, static_cast<int>(rx_fragment_.size())));
-                const size_t cur_step = rx_fragment_.size() / 16384;
-                if (cur_step > prev_step) {
-                    ESP_LOGI(kTag, "WS rx progress: %u / %d bytes",
-                             static_cast<unsigned>(rx_fragment_.size()), data->payload_len);
+            if (!rx_oversized_ && data->data_len > 0) {
+                if (rx_fragment_.size() + static_cast<size_t>(data->data_len) <= kMaxRxMessageBytes) {
+                    rx_fragment_.append(data->data_ptr, static_cast<size_t>(data->data_len));
+                    rx_cur_bytes_.store(static_cast<int>(rx_fragment_.size()));
+                    const int frame_total = (data->payload_len > 0) ? data->payload_len : static_cast<int>(rx_fragment_.size());
+                    rx_total_bytes_.store(std::max(frame_total, static_cast<int>(rx_fragment_.size())));
+                    const size_t cur_step = rx_fragment_.size() / 16384;
+                    if (cur_step > prev_step) {
+                        ESP_LOGI(kTag, "WS rx progress: %u / %d bytes",
+                                 static_cast<unsigned>(rx_fragment_.size()), data->payload_len);
+                    }
+                } else {
+                    ESP_LOGW(kTag, "Dropping oversized WebSocket message (> %u bytes)",
+                             static_cast<unsigned>(kMaxRxMessageBytes));
+                    std::string().swap(rx_fragment_);
+                    rx_oversized_ = true;
                 }
-            } else {
-                ESP_LOGW(kTag, "Dropping oversized WebSocket message (> %u bytes)",
-                         static_cast<unsigned>(kMaxRxMessageBytes));
-                std::string().swap(rx_fragment_);
-                rx_oversized_ = true;
             }
             if (data->fin && (data->payload_offset + data->data_len >= data->payload_len)) {
                 ESP_LOGI(kTag, "WS rx complete: %u bytes", static_cast<unsigned>(rx_fragment_.size()));
@@ -365,8 +428,13 @@ void EspHaClient::handle_ws_event(uint32_t gen, int32_t event_id,
                     rx_oversized_ = false; // never forward a truncated message
                     std::string().swap(rx_fragment_);
                 } else if (!rx_fragment_.empty()) {
+                    if (pending_messages_.size() >= kMaxPendingMessages) {
+                        ESP_LOGW(kTag, "WS rx queue full (%u), dropping oldest message",
+                                 static_cast<unsigned>(pending_messages_.size()));
+                        pending_messages_.pop_front();
+                    }
                     pending_messages_.push_back(std::move(rx_fragment_));
-                    rx_fragment_.clear();
+                    std::string().swap(rx_fragment_);
                 }
             }
             break;
@@ -377,22 +445,26 @@ void EspHaClient::handle_ws_event(uint32_t gen, int32_t event_id,
 }
 
 bool EspHaClient::send_text(const std::string& text) {
-    std::lock_guard<std::mutex> lock(client_mutex_);
-    if (!client_ || !esp_websocket_client_is_connected(client_)) {
-        ESP_LOGW(kTag, "WS tx skipped (not connected)");
-        return false;
+    {
+        std::lock_guard<std::mutex> lock(cmd_mutex_);
+        if (!want_connected_) {
+            ESP_LOGW(kTag, "WS tx skipped (not connected)");
+            return false;
+        }
     }
-    if (text.find("access_token") == std::string::npos) {
-        ESP_LOGI(kTag, "WS tx (%u B): %.90s", static_cast<unsigned>(text.size()), text.c_str());
-    } else {
-        ESP_LOGI(kTag, "WS tx: auth (redacted)");
+    {
+        std::lock_guard<std::mutex> lock(tx_mutex_);
+        if (tx_queue_.size() >= kMaxTxQueue) {
+            ESP_LOGW(kTag, "WS tx queue full (%u), dropping message",
+                     static_cast<unsigned>(tx_queue_.size()));
+            return false;
+        }
+        tx_queue_.push_back(text);
     }
-    const int sent = esp_websocket_client_send_text(
-        client_, text.c_str(), static_cast<int>(text.size()), pdMS_TO_TICKS(2000));
-    if (sent < 0) {
-        ESP_LOGE(kTag, "WS tx failed: sent=%d", sent);
+    if (lifecycle_task_) {
+        xTaskNotifyGive(lifecycle_task_);
     }
-    return sent >= 0;
+    return true;
 }
 
 } // namespace fw
