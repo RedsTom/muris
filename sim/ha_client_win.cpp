@@ -113,8 +113,8 @@ bool WinHaClient::fetch_weather_forecast(const std::string& entity_id) {
     return proto_.send_fetch_weather_forecast(entity_id);
 }
 bool WinHaClient::fetch_energy_prefs() { return proto_.send_fetch_energy_prefs(); }
-bool WinHaClient::fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids) {
-    return proto_.send_fetch_energy_day_stats(day_offset, stat_ids);
+bool WinHaClient::fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids, ha::EnergyPeriod period) {
+    return proto_.send_fetch_energy_day_stats(day_offset, stat_ids, period);
 }
 bool WinHaClient::fetch_entity_history(const std::string& entity_id) {
     return proto_.send_fetch_entity_history(entity_id);

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "../platform/ha_client.h"
+
 #include <array>
 #include <cstdint>
 #include <string>
@@ -248,7 +250,9 @@ enum class EnergyKind {
     Water
 };
 
-/** @brief Energy or water meter with optional 24-hour breakdown and daily cost. */
+using EnergyPeriod = ha::EnergyPeriod;
+
+/** @brief Energy or water meter with optional bucketed breakdown (24h / 7d / 28-31d) and period cost. */
 struct EnergySensorEntity {
     std::string entity_id;
     std::string cost_stat_id;
@@ -261,15 +265,17 @@ struct EnergySensorEntity {
     float daily_cost = 0.0f;
     bool has_cost = false;
     bool available = false;
-    bool has_hourly = false;
-    std::array<float, 24> hourly{};
+    bool has_buckets = false;
+    int bucket_count = 0;
+    std::array<float, 31> buckets{};
 };
 
 /** @brief Aggregate state for the Energy page. */
 struct EnergyState {
     bool available = false;
     bool loading = false;
-    int day_offset = 0; ///< 0 = today, -1 = yesterday, always <= 0
+    EnergyPeriod period = EnergyPeriod::Day;
+    int day_offset = 0; ///< 0 = current day/week/month, -1 = previous, always <= 0
     std::vector<EnergySensorEntity> electricity;
     std::vector<EnergySensorEntity> water;
 };

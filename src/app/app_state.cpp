@@ -154,8 +154,8 @@ void AppState::attach_client() {
     cb.on_energy_prefs = [this](const std::vector<ha::HaEnergyMeterDef>& meters) {
         on_energy_prefs(meters);
     };
-    cb.on_energy_stats = [this](int day_offset, const std::vector<ha::HaEnergyDayStat>& stats) {
-        on_energy_stats(day_offset, stats);
+    cb.on_energy_stats = [this](ha::EnergyPeriod period, int day_offset, const std::vector<ha::HaEnergyDayStat>& stats) {
+        on_energy_stats(period, day_offset, stats);
     };
     cb.on_history = [this](const std::string& entity_id, const std::vector<ha::HaHistoryPoint>& points) {
         on_entity_history(entity_id, points);
@@ -660,8 +660,20 @@ void AppState::shift_energy_day(int delta) {
     values_dirty_ = true;
 }
 
-void AppState::on_energy_stats(int day_offset, const std::vector<ha::HaEnergyDayStat>& stats) {
-    if (energy_mgr_.on_stats(day_offset, stats, known_sensors_)) {
+void AppState::set_energy_period(EnergyPeriod period) {
+    energy_mgr_.set_period(period, client_, conn_state_);
+    energy_dirty_ = true;
+    values_dirty_ = true;
+}
+
+void AppState::reset_energy_today() {
+    energy_mgr_.reset_today(client_, conn_state_);
+    energy_dirty_ = true;
+    values_dirty_ = true;
+}
+
+void AppState::on_energy_stats(EnergyPeriod period, int day_offset, const std::vector<ha::HaEnergyDayStat>& stats) {
+    if (energy_mgr_.on_stats(period, day_offset, stats, known_sensors_)) {
         energy_dirty_ = true;
         values_dirty_ = true;
     }

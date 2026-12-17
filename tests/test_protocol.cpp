@@ -209,7 +209,7 @@ TEST_CASE(ws_failed_result_reports_error_and_finishes_energy) {
     int stats_calls = 0;
     IHaClient::Callbacks cb;
     cb.on_error = [&](int, const std::string& d) { ++error_calls; error_detail = d; };
-    cb.on_energy_stats = [&](int, const std::vector<HaEnergyDayStat>& s) { ++stats_calls; got_stats = s; };
+    cb.on_energy_stats = [&](EnergyPeriod, int, const std::vector<HaEnergyDayStat>& s) { ++stats_calls; got_stats = s; };
     proto.set_callbacks(std::move(cb));
     proto.reset("t");
     proto.set_conn_state(HaConnState::Connected);
@@ -239,13 +239,15 @@ TEST_CASE(ws_error_object_non_array_registry_and_energy_gen) {
     std::string last_err;
     int err_count = 0;
     int stats_calls = 0;
+    EnergyPeriod last_period = EnergyPeriod::Day;
     int last_day_offset = 999;
     std::vector<HaEnergyDayStat> last_stats;
 
     IHaClient::Callbacks cb;
     cb.on_error = [&](int, const std::string& d) { ++err_count; last_err = d; };
-    cb.on_energy_stats = [&](int day, const std::vector<HaEnergyDayStat>& s) {
+    cb.on_energy_stats = [&](EnergyPeriod period, int day, const std::vector<HaEnergyDayStat>& s) {
         ++stats_calls;
+        last_period = period;
         last_day_offset = day;
         last_stats = s;
     };
@@ -282,4 +284,15 @@ TEST_CASE(ws_error_object_non_array_registry_and_energy_gen) {
     CHECK_EQ(last_day_offset, -2);
     CHECK_EQ(last_stats.size(), static_cast<std::size_t>(1));
     CHECK_EQ(last_stats[0].daily_total, 2.5f);
+
+    // Week period sends single "day" request and buckets into 7 days.
+    CHECK(proto.send_fetch_energy_day_stats(0, {"sensor.e"}, EnergyPeriod::Week)); // id 8
+    proto.handle_message("{\"id\":8,\"type\":\"result\",\"success\":true,\"result\":{\"sensor.e\":[{\"start\":\"2026-12-14T00:00:00\",\"change\":3.2},{\"start\":\"2026-12-15T00:00:00\",\"change\":1.8}]}}");
+    CHECK_EQ(stats_calls, 2);
+    CHECK(last_period == EnergyPeriod::Week);
+    CHECK_EQ(last_stats[0].bucket_count, 7);
+    CHECK(last_stats[0].has_buckets);
+    CHECK_EQ(last_stats[0].buckets[0], 3.2f);
+    CHECK_EQ(last_stats[0].buckets[1], 1.8f);
+    CHECK_EQ(last_stats[0].daily_total, 5.0f);
 }

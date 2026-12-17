@@ -228,6 +228,10 @@ I18N_STR kWater                 = "Eau";
 I18N_STR kEnergyMeterElec       = "Compteur électrique";
 I18N_STR kEnergyMeterWater      = "Compteur d'eau";
 I18N_STR kEnergyEmpty           = "Aucun capteur d'énergie configuré.";
+I18N_STR kEnergyToday           = "Aujourd'hui";
+I18N_STR kEnergyPeriodDay       = "Jour";
+I18N_STR kEnergyPeriodWeek      = "Semaine";
+I18N_STR kEnergyPeriodMonth     = "Mois";
 I18N_STR kCurrencyFmt           = "%.2f EUR";
 I18N_STR kEnergyAxisHours[5]    = {"00h", "06h", "12h", "18h", "23h"};
 
@@ -414,7 +418,7 @@ I18N_STR kUpdateUpToDate        = "Le firmware est a jour";
 I18N_STR kUpdateChecking        = "Verification des mises a jour...";
 I18N_STR kUpdateDownloadingFmt  = "Telechargement : %d%%";
 I18N_STR kUpdateFailed          = "Echec de la mise a jour";
-I18N_STR kUpdateRestarting      = "Redemarrage...";
+I18N_STR kUpdateRestarting      = "Redémarrage...";
 I18N_STR kUpdateSourceFmt       = "Source : %s";
 
 } // namespace i18n

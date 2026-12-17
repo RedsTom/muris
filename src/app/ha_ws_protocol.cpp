@@ -4,6 +4,7 @@
 #include "i18n.hpp"
 #include "json_helpers.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -59,17 +60,17 @@ std::time_t utc_to_epoch(const std::tm& utc) {
 }
 
 /**
- * @brief Parse an ISO-8601 timestamp into the local hour [0..23].
+ * @brief Parse an ISO-8601 timestamp into a local `std::tm`.
  *
  * Handles 'Z', explicit numeric offsets (+HH:MM / -HH:MM), and naive
  * timestamps (assumed local time).
  */
-int parse_iso_local_hour(const std::string& iso) {
+bool parse_iso_local_tm(const std::string& iso, std::tm& out) {
     int y = 0, mo = 0, d = 0, h = 0, mi = 0, s = 0;
     if (std::sscanf(iso.c_str(), "%d-%d-%dT%d:%d:%d", &y, &mo, &d, &h, &mi, &s) < 4) {
-        return -1;
+        return false;
     }
-    if (h < 0 || h > 23) return -1;
+    if (h < 0 || h > 23) return false;
 
     int offset_min = 0;
     bool has_zone = false;
@@ -101,10 +102,22 @@ int parse_iso_local_hour(const std::string& iso) {
         const std::time_t t = utc_to_epoch(utc);
         if (t != static_cast<std::time_t>(-1)) {
             const std::time_t shifted = t - static_cast<std::time_t>(offset_min) * 60;
-            return app::util::to_local_tm(shifted).tm_hour;
+            out = app::util::to_local_tm(shifted);
+            return true;
         }
     }
-    return h;
+
+    std::tm local{};
+    local.tm_year = y - 1900;
+    local.tm_mon = mo - 1;
+    local.tm_mday = d;
+    local.tm_hour = h;
+    local.tm_min = mi;
+    local.tm_sec = s;
+    local.tm_isdst = -1;
+    std::mktime(&local);
+    out = local;
+    return true;
 }
 
 } // namespace
@@ -212,15 +225,20 @@ bool HaWsProtocol::send_fetch_energy_prefs() {
     return send_simple_cmd("energy/get_prefs", ReqKind::EnergyPrefs) > 0;
 }
 
-bool HaWsProtocol::send_fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids) {
+bool HaWsProtocol::send_fetch_energy_day_stats(
+    int day_offset,
+    const std::vector<std::string>& stat_ids,
+    EnergyPeriod period
+) {
     if (state_.load() != HaConnState::Connected || stat_ids.empty()) return false;
 
+    energy_period_ = period;
     energy_day_offset_ = day_offset;
     const uint32_t gen = ++energy_req_gen_;
     energy_stat_ids_ = stat_ids;
     energy_pending_.clear();
     for (const auto& id : stat_ids) {
-        energy_pending_[id] = HaEnergyDayStat{id, {}, false, 0.0f, false};
+        energy_pending_[id] = HaEnergyDayStat{id, {}, 0, false, 0.0f, false};
     }
     energy_hourly_done_ = false;
     energy_daily_done_ = false;
@@ -229,26 +247,52 @@ bool HaWsProtocol::send_fetch_energy_day_stats(int day_offset, const std::vector
     tm_start.tm_hour = 0;
     tm_start.tm_min = 0;
     tm_start.tm_sec = 0;
-    tm_start.tm_mday += day_offset;
     tm_start.tm_isdst = -1;
+
+    std::tm tm_next{};
+    if (period == EnergyPeriod::Day) {
+        tm_start.tm_mday += day_offset;
+        std::mktime(&tm_start);
+        tm_next = tm_start;
+        tm_next.tm_mday += 1;
+        tm_next.tm_isdst = -1;
+        energy_expected_buckets_ = 24;
+    } else if (period == EnergyPeriod::Week) {
+        const int days_since_mon = (tm_start.tm_wday + 6) % 7;
+        tm_start.tm_mday -= days_since_mon;
+        tm_start.tm_mday += day_offset * 7;
+        std::mktime(&tm_start);
+        tm_next = tm_start;
+        tm_next.tm_mday += 7;
+        tm_next.tm_isdst = -1;
+        energy_expected_buckets_ = 7;
+    } else {
+        tm_start.tm_mday = 1;
+        tm_start.tm_mon += day_offset;
+        std::mktime(&tm_start);
+        tm_next = tm_start;
+        tm_next.tm_mon += 1;
+        tm_next.tm_isdst = -1;
+        const std::time_t s_ep = std::mktime(&tm_start);
+        const std::time_t e_ep = std::mktime(&tm_next);
+        const int days_in_month = static_cast<int>((e_ep - s_ep + 43200) / 86400);
+        energy_expected_buckets_ = std::clamp(days_in_month, 28, 31);
+    }
+
     const std::time_t t_start = std::mktime(&tm_start);
-    // Next local midnight, so DST 23h/25h days are covered exactly.
-    std::tm tm_next = tm_start;
-    tm_next.tm_mday += 1;
-    tm_next.tm_isdst = -1;
     const std::time_t t_end = std::mktime(&tm_next) - 1;
 
     const std::string iso_start = to_utc_iso(t_start);
     const std::string iso_end = to_utc_iso(t_end);
 
-    auto send_stats_req = [&](const char* period, ReqKind kind) -> int {
+    auto send_stats_req = [&](const char* period_str, ReqKind kind) -> int {
         const int sid = next_id_.fetch_add(1);
         JsonPtr sreq(cJSON_CreateObject());
         cJSON_AddNumberToObject(sreq.get(), "id", sid);
         cJSON_AddStringToObject(sreq.get(), "type", "recorder/statistics_during_period");
         cJSON_AddStringToObject(sreq.get(), "start_time", iso_start.c_str());
         cJSON_AddStringToObject(sreq.get(), "end_time", iso_end.c_str());
-        cJSON_AddStringToObject(sreq.get(), "period", period);
+        cJSON_AddStringToObject(sreq.get(), "period", period_str);
 
         cJSON* sids = cJSON_CreateArray();
         for (const auto& id : stat_ids) cJSON_AddItemToArray(sids, cJSON_CreateString(id.c_str()));
@@ -270,9 +314,15 @@ bool HaWsProtocol::send_fetch_energy_day_stats(int day_offset, const std::vector
         return sid;
     };
 
-    const int hourly_id = send_stats_req("hour", ReqKind::EnergyHourly);
-    const int daily_id = send_stats_req("day", ReqKind::EnergyDaily);
-    return hourly_id > 0 && daily_id > 0;
+    if (period == EnergyPeriod::Day) {
+        const int hourly_id = send_stats_req("hour", ReqKind::EnergyHourly);
+        const int daily_id = send_stats_req("day", ReqKind::EnergyDaily);
+        return hourly_id > 0 && daily_id > 0;
+    }
+
+    energy_daily_done_ = true;
+    const int bucket_id = send_stats_req("day", ReqKind::EnergyHourly);
+    return bucket_id > 0;
 }
 
 bool HaWsProtocol::send_fetch_entity_history(const std::string& entity_id) {
@@ -658,24 +708,33 @@ void HaWsProtocol::handle_energy_stats_result(cJSON* res, bool is_hourly) {
             cJSON_ArrayForEach(pt, entry_arr) {
                 cJSON* ch = cJSON_GetObjectItemCaseSensitive(pt, "change");
                 if (!cJSON_IsNumber(ch)) continue;
-                int hour = -1;
+                std::tm pt_tm{};
+                bool has_tm = false;
                 cJSON* s_item = cJSON_GetObjectItemCaseSensitive(pt, "start");
                 if (cJSON_IsNumber(s_item)) {
                     const auto ts = static_cast<std::time_t>(s_item->valuedouble / 1000.0);
-                    hour = app::util::to_local_tm(ts).tm_hour;
+                    pt_tm = app::util::to_local_tm(ts);
+                    has_tm = true;
                 } else if (cJSON_IsString(s_item) && s_item->valuestring) {
-                    hour = parse_iso_local_hour(s_item->valuestring);
+                    has_tm = parse_iso_local_tm(s_item->valuestring, pt_tm);
                 }
-                if (hour >= 0 && hour < 24) {
+                int idx = -1;
+                if (has_tm) {
+                    if (energy_period_ == EnergyPeriod::Day) idx = pt_tm.tm_hour;
+                    else if (energy_period_ == EnergyPeriod::Week) idx = (pt_tm.tm_wday + 6) % 7;
+                    else idx = pt_tm.tm_mday - 1;
+                }
+                if (idx >= 0 && idx < energy_expected_buckets_) {
                     const float val = static_cast<float>(ch->valuedouble);
                     const float pos = (val > 0.0f) ? val : 0.0f;
-                    st.hourly[static_cast<std::size_t>(hour)] += pos;
+                    st.buckets[static_cast<std::size_t>(idx)] += pos;
                     sum_h += pos;
                     ++bucket_count;
                 }
             }
             if (bucket_count >= 1) {
-                st.has_hourly = true;
+                st.bucket_count = energy_expected_buckets_;
+                st.has_buckets = true;
                 st.has_data = true;
                 st.daily_total = sum_h;
             }
@@ -694,7 +753,7 @@ void HaWsProtocol::handle_energy_stats_result(cJSON* res, bool is_hourly) {
             }
             if (got) {
                 st.has_data = true;
-                if (!st.has_hourly) st.daily_total = total;
+                if (!st.has_buckets) st.daily_total = total;
             }
         }
     }
@@ -713,7 +772,7 @@ void HaWsProtocol::emit_energy_stats_if_done() {
             auto it = energy_pending_.find(id);
             if (it != energy_pending_.end()) out.push_back(it->second);
         }
-        callbacks_.on_energy_stats(energy_day_offset_, out);
+        callbacks_.on_energy_stats(energy_period_, energy_day_offset_, out);
     }
     energy_pending_.clear();
     energy_stat_ids_.clear();

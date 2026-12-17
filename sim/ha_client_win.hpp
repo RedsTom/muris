@@ -38,7 +38,7 @@ public:
     bool fetch_registries() override;
     bool fetch_weather_forecast(const std::string& entity_id) override;
     bool fetch_energy_prefs() override;
-    bool fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids) override;
+    bool fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids, ha::EnergyPeriod period = ha::EnergyPeriod::Day) override;
     bool fetch_entity_history(const std::string& entity_id) override;
     bool subscribe_state_changed() override;
     bool call_service(

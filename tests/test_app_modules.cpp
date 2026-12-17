@@ -196,20 +196,21 @@ TEST_CASE(energy_manager_meters_cost_and_day_nav) {
     stats[1].stat_id = "sensor.energy_cost";
     stats[1].has_data = true;
     stats[1].daily_total = 1.5f;
-    CHECK(em.on_stats(0, stats, known));
+    CHECK(em.on_stats(EnergyPeriod::Day, 0, stats, known));
     CHECK(em.state().electricity[0].has_cost);
     CHECK_EQ(em.state().electricity[0].daily_cost, 1.5f);
     CHECK_EQ(em.state().electricity[0].value, 10.0f);
 
-    // Wrong day offset is ignored.
-    CHECK(!em.on_stats(-1, stats, known));
+    // Wrong day offset or wrong period is ignored.
+    CHECK(!em.on_stats(EnergyPeriod::Day, -1, stats, known));
+    CHECK(!em.on_stats(EnergyPeriod::Week, 0, stats, known));
 
     // Fixed price fallback for water meter.
     ha::HaEnergyDayStat water_stat;
     water_stat.stat_id = "sensor.water";
     water_stat.has_data = true;
     water_stat.daily_total = 4.0f;
-    CHECK(em.on_stats(0, {water_stat}, known));
+    CHECK(em.on_stats(EnergyPeriod::Day, 0, {water_stat}, known));
     CHECK(em.state().water[0].has_cost);
     CHECK_EQ(em.state().water[0].daily_cost, 2.0f);
 
@@ -223,8 +224,27 @@ TEST_CASE(energy_manager_meters_cost_and_day_nav) {
     CHECK_EQ(em.state().day_offset, 0);
     em.shift_day(-1, client, ha::HaConnState::Connected);
     CHECK_EQ(em.state().day_offset, -1);
+    em.reset_today(client, ha::HaConnState::Connected);
+    CHECK_EQ(em.state().day_offset, 0);
     em.request_day(5, client, ha::HaConnState::Connected);
     CHECK_EQ(em.state().day_offset, 0);
+
+    // Switching period resets offset to 0 and forwards period to client.
+    em.shift_day(-2, client, ha::HaConnState::Connected);
+    CHECK_EQ(em.state().day_offset, -2);
+    em.set_period(EnergyPeriod::Week, client, ha::HaConnState::Connected);
+    CHECK(em.state().period == EnergyPeriod::Week);
+    CHECK_EQ(em.state().day_offset, 0);
+    CHECK(client.last_energy_period == EnergyPeriod::Week);
+
+    em.set_period(EnergyPeriod::Month, client, ha::HaConnState::Connected);
+    CHECK(em.state().period == EnergyPeriod::Month);
+    CHECK_EQ(em.state().day_offset, 0);
+    CHECK(client.last_energy_period == EnergyPeriod::Month);
+
+    CHECK(!EnergyManager::format_period_title(EnergyPeriod::Day, 0).empty());
+    CHECK(!EnergyManager::format_period_title(EnergyPeriod::Week, 0).empty());
+    CHECK(!EnergyManager::format_period_title(EnergyPeriod::Month, 0).empty());
 
     // Metadata update and rename.
     util::JsonPtr attrs(cJSON_Parse("{\"unit_of_measurement\":\"kWh\"}"));

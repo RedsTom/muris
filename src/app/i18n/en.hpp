@@ -228,6 +228,10 @@ I18N_STR kWater                 = "Water";
 I18N_STR kEnergyMeterElec       = "Electricity meter";
 I18N_STR kEnergyMeterWater      = "Water meter";
 I18N_STR kEnergyEmpty           = "No energy meters configured.";
+I18N_STR kEnergyToday           = "Today";
+I18N_STR kEnergyPeriodDay       = "Day";
+I18N_STR kEnergyPeriodWeek      = "Week";
+I18N_STR kEnergyPeriodMonth     = "Month";
 I18N_STR kCurrencyFmt           = "%.2f EUR";
 I18N_STR kEnergyAxisHours[5]    = {"00:00", "06:00", "12:00", "18:00", "23:00"};
 

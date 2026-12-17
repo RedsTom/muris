@@ -62,7 +62,7 @@ public:
     bool send_fetch_registries();
     bool send_fetch_weather_forecast(const std::string& entity_id);
     bool send_fetch_energy_prefs();
-    bool send_fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids);
+    bool send_fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids, EnergyPeriod period = EnergyPeriod::Day);
     bool send_fetch_entity_history(const std::string& entity_id);
     bool send_subscribe_state_changed();
     bool send_call_service(
@@ -126,7 +126,9 @@ private:
 
     std::unordered_map<int, PendingRequest> pending_;
 
+    EnergyPeriod energy_period_ = EnergyPeriod::Day;
     int energy_day_offset_ = 0;
+    int energy_expected_buckets_ = 24;
     uint32_t energy_req_gen_ = 0;
     std::vector<std::string> energy_stat_ids_;
     std::unordered_map<std::string, HaEnergyDayStat> energy_pending_;

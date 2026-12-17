@@ -30,7 +30,8 @@ public:
         return true;
     }
     bool fetch_energy_prefs() override { return true; }
-    bool fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids) override {
+    bool fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids, ha::EnergyPeriod period = ha::EnergyPeriod::Day) override {
+        last_energy_period = period;
         last_day_offset = day_offset;
         last_stat_ids = stat_ids;
         return true;
@@ -70,6 +71,7 @@ public:
     int get_states_calls = 0;
     int disconnect_calls = 0;
     int service_calls = 0;
+    ha::EnergyPeriod last_energy_period = ha::EnergyPeriod::Day;
     int last_day_offset = 0;
     std::vector<std::string> last_stat_ids;
     std::vector<std::string> weather_requests;

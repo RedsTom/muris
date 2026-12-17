@@ -40,9 +40,12 @@ public:
 
     void request_day(int day_offset, ha::IHaClient& client, ha::HaConnState conn_state);
     void shift_day(int delta, ha::IHaClient& client, ha::HaConnState conn_state);
+    void set_period(EnergyPeriod period, ha::IHaClient& client, ha::HaConnState conn_state);
+    void reset_today(ha::IHaClient& client, ha::HaConnState conn_state);
 
-    /** @brief Apply recorder statistics and compute daily costs. Returns true if applied. */
+    /** @brief Apply recorder statistics and compute period costs. Returns true if applied. */
     bool on_stats(
+        EnergyPeriod period,
         int day_offset,
         const std::vector<ha::HaEnergyDayStat>& stats,
         const std::unordered_map<std::string, KnownSensor>& known_sensors
@@ -57,7 +60,8 @@ public:
     /** @brief Clear loading flag if the Home Assistant connection drops. */
     void on_disconnected();
 
-    /** @brief Format a localized date heading for a given day offset (0 = today, -1 = yesterday). */
+    /** @brief Format a localized date heading for a given period and offset (0 = current, -1 = previous). */
+    [[nodiscard]] static std::string format_period_title(EnergyPeriod period, int offset);
     [[nodiscard]] static std::string format_day_title(int day_offset);
 
     [[nodiscard]] const EnergyState& state() const { return energy_; }

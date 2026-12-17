@@ -80,8 +80,10 @@ public:
         const std::vector<ha::HaForecastEntry>& entries
     );
     void on_energy_prefs(const std::vector<ha::HaEnergyMeterDef>& meters);
-    void on_energy_stats(int day_offset, const std::vector<ha::HaEnergyDayStat>& stats);
+    void on_energy_stats(EnergyPeriod period, int day_offset, const std::vector<ha::HaEnergyDayStat>& stats);
     void shift_energy_day(int delta);
+    void set_energy_period(EnergyPeriod period);
+    void reset_energy_today();
     void on_request_error(int request_id, const std::string& detail);
     void on_entity_history(const std::string& entity_id, const std::vector<ha::HaHistoryPoint>& points);
     void request_sensor_history(const std::string& entity_id);

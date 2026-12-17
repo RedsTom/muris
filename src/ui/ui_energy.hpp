@@ -17,14 +17,16 @@ struct EnergyMeterRef {
     lv_obj_t* chart = nullptr;
     lv_chart_series_t* series = nullptr;
     lv_color_t accent{};
-    bool hourly = false;
+    bool has_buckets = false;
+    int bucket_count = 0;
 
     bool cache_valid = false;
     bool last_loading = false;
     bool last_available = false;
     float last_value = 0.0f;
     float last_daily_cost = 0.0f;
-    std::array<float, 24> last_hourly{};
+    int last_bucket_count = 0;
+    std::array<float, 31> last_buckets{};
 };
 
 /**

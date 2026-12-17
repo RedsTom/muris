@@ -49,8 +49,10 @@ void EnergyManager::rebuild_meters(
         return resolve_name(id, fallback);
     };
 
+    const EnergyPeriod prev_period = energy_.period;
     const int prev_offset = energy_.day_offset;
     energy_ = EnergyState{};
+    energy_.period = prev_period;
     energy_.day_offset = prev_offset;
 
     auto add_def = [&](const ha::HaEnergyMeterDef& def) {
@@ -95,7 +97,7 @@ void EnergyManager::request_day(int day_offset, ha::IHaClient& client, ha::HaCon
     collect(energy_.water);
     if (!ids.empty()) {
         energy_.loading = true;
-        if (!client.fetch_energy_day_stats(energy_.day_offset, ids)) {
+        if (!client.fetch_energy_day_stats(energy_.day_offset, ids, energy_.period)) {
             energy_.loading = false;
         }
     }
@@ -107,12 +109,24 @@ void EnergyManager::shift_day(int delta, ha::IHaClient& client, ha::HaConnState 
     request_day(next, client, conn_state);
 }
 
+void EnergyManager::set_period(EnergyPeriod period, ha::IHaClient& client, ha::HaConnState conn_state) {
+    if (energy_.period == period && energy_.day_offset == 0 && !energy_.loading) return;
+    energy_.period = period;
+    request_day(0, client, conn_state);
+}
+
+void EnergyManager::reset_today(ha::IHaClient& client, ha::HaConnState conn_state) {
+    if (energy_.day_offset == 0 && !energy_.loading) return;
+    request_day(0, client, conn_state);
+}
+
 bool EnergyManager::on_stats(
+    EnergyPeriod period,
     int day_offset,
     const std::vector<ha::HaEnergyDayStat>& stats,
     const std::unordered_map<std::string, KnownSensor>& known_sensors
 ) {
-    if (day_offset != energy_.day_offset) return false;
+    if (period != energy_.period || day_offset != energy_.day_offset) return false;
 
     std::unordered_map<std::string, const ha::HaEnergyDayStat*> by_id;
     for (const auto& s : stats) by_id[s.stat_id] = &s;
@@ -120,18 +134,20 @@ bool EnergyManager::on_stats(
     auto apply = [&](std::vector<EnergySensorEntity>& list) {
         for (auto& m : list) {
             m.available = false;
-            m.has_hourly = false;
+            m.has_buckets = false;
+            m.bucket_count = 0;
             m.has_cost = false;
             m.value = 0.0f;
             m.daily_cost = 0.0f;
-            m.hourly.fill(0.0f);
+            m.buckets.fill(0.0f);
 
             auto it = by_id.find(m.entity_id);
             if (it != by_id.end() && it->second->has_data) {
                 m.available = true;
                 m.value = it->second->daily_total;
-                m.has_hourly = it->second->has_hourly;
-                m.hourly = it->second->hourly;
+                m.has_buckets = it->second->has_buckets;
+                m.bucket_count = it->second->bucket_count;
+                m.buckets = it->second->buckets;
             }
             // Cost priority: 1) HA dedicated cost statistic, 2) fixed tariff, 3) tariff sensor entity.
             if (!m.cost_stat_id.empty()) {
@@ -194,24 +210,65 @@ void EnergyManager::on_disconnected() {
     energy_.loading = false;
 }
 
-std::string EnergyManager::format_day_title(int day_offset) {
+std::string EnergyManager::format_period_title(EnergyPeriod period, int offset) {
     std::tm tm_val = util::local_time_now();
-    tm_val.tm_mday += day_offset;
+    tm_val.tm_hour = 0;
+    tm_val.tm_min = 0;
+    tm_val.tm_sec = 0;
     tm_val.tm_isdst = -1;
-    std::mktime(&tm_val);
-
-    const char* day_name = (tm_val.tm_wday >= 0 && tm_val.tm_wday < 7) ? i18n::kDaysFull[tm_val.tm_wday] : "";
-    const char* month_name = (tm_val.tm_mon >= 0 && tm_val.tm_mon < 12) ? i18n::kMonthsFull[tm_val.tm_mon] : "";
 
     char buf[96];
-    if (day_offset == 0) {
-        std::snprintf(buf, sizeof(buf), i18n::kTodayFmt, day_name, tm_val.tm_mday, month_name);
-    } else if (day_offset == -1) {
-        std::snprintf(buf, sizeof(buf), i18n::kYesterdayFmt, day_name, tm_val.tm_mday, month_name);
-    } else {
-        std::snprintf(buf, sizeof(buf), "%s %d %s", day_name, tm_val.tm_mday, month_name);
+    if (period == EnergyPeriod::Day) {
+        tm_val.tm_mday += offset;
+        std::mktime(&tm_val);
+        const char* day_name = (tm_val.tm_wday >= 0 && tm_val.tm_wday < 7) ? i18n::kDaysFull[tm_val.tm_wday] : "";
+        const char* month_name = (tm_val.tm_mon >= 0 && tm_val.tm_mon < 12) ? i18n::kMonthsFull[tm_val.tm_mon] : "";
+        if (offset == 0) {
+            std::snprintf(buf, sizeof(buf), i18n::kTodayFmt, day_name, tm_val.tm_mday, month_name);
+        } else if (offset == -1) {
+            std::snprintf(buf, sizeof(buf), i18n::kYesterdayFmt, day_name, tm_val.tm_mday, month_name);
+        } else {
+            std::snprintf(buf, sizeof(buf), "%s %d %s", day_name, tm_val.tm_mday, month_name);
+        }
+        return buf;
     }
+
+    if (period == EnergyPeriod::Week) {
+        const int days_since_mon = (tm_val.tm_wday + 6) % 7;
+        tm_val.tm_mday -= days_since_mon;
+        tm_val.tm_mday += offset * 7;
+        std::mktime(&tm_val);
+
+        std::tm tm_end = tm_val;
+        tm_end.tm_mday += 6;
+        tm_end.tm_isdst = -1;
+        std::mktime(&tm_end);
+
+        const char* mon_s = (tm_val.tm_mon >= 0 && tm_val.tm_mon < 12) ? i18n::kMonthsFull[tm_val.tm_mon] : "";
+        const char* mon_e = (tm_end.tm_mon >= 0 && tm_end.tm_mon < 12) ? i18n::kMonthsFull[tm_end.tm_mon] : "";
+        if (tm_val.tm_mon == tm_end.tm_mon) {
+            std::snprintf(buf, sizeof(buf), "%d - %d %s %d",
+                          tm_val.tm_mday, tm_end.tm_mday, mon_e, tm_end.tm_year + 1900);
+        } else {
+            std::snprintf(buf, sizeof(buf), "%d %s - %d %s",
+                          tm_val.tm_mday, mon_s, tm_end.tm_mday, mon_e);
+        }
+        return buf;
+    }
+
+    tm_val.tm_mday = 1;
+    tm_val.tm_mon += offset;
+    std::mktime(&tm_val);
+    std::string month = (tm_val.tm_mon >= 0 && tm_val.tm_mon < 12) ? i18n::kMonthsFull[tm_val.tm_mon] : "";
+    if (!month.empty()) {
+        month[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(month[0])));
+    }
+    std::snprintf(buf, sizeof(buf), "%s %d", month.c_str(), tm_val.tm_year + 1900);
     return buf;
+}
+
+std::string EnergyManager::format_day_title(int day_offset) {
+    return format_period_title(EnergyPeriod::Day, day_offset);
 }
 
 } // namespace app

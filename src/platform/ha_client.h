@@ -50,12 +50,22 @@ struct HaEnergyMeterDef {
 };
 
 /**
- * @brief Aggregated hourly and daily recorder statistics for a single energy meter.
+ * @brief Time aggregation period for the Energy dashboard.
+ */
+enum class EnergyPeriod {
+    Day = 0,
+    Week,
+    Month
+};
+
+/**
+ * @brief Aggregated bucketed and total recorder statistics for a single energy meter.
  */
 struct HaEnergyDayStat {
     std::string stat_id;
-    std::array<float, 24> hourly{};
-    bool has_hourly = false;
+    std::array<float, 31> buckets{};
+    int bucket_count = 0;
+    bool has_buckets = false;
     float daily_total = 0.0f;
     bool has_data = false;
 };
@@ -111,7 +121,7 @@ public:
         const std::vector<HaForecastEntry>& entries
     )>;
     using EnergyPrefsCallback = std::function<void(const std::vector<HaEnergyMeterDef>& meters)>;
-    using EnergyDayStatsCallback = std::function<void(int day_offset, const std::vector<HaEnergyDayStat>& stats)>;
+    using EnergyDayStatsCallback = std::function<void(EnergyPeriod period, int period_offset, const std::vector<HaEnergyDayStat>& stats)>;
     using HistoryCallback = std::function<void(const std::string& entity_id, const std::vector<HaHistoryPoint>& points)>;
     using ErrorCallback   = std::function<void(int request_id, const std::string& detail)>;
     using ServiceResultCallback = std::function<void(int request_id, const std::string& entity_id, bool ok, const std::string& detail)>;
@@ -160,8 +170,8 @@ public:
     /** @brief Request Home Assistant Energy dashboard preferences (energy/get_prefs). */
     virtual bool fetch_energy_prefs() = 0;
 
-    /** @brief Request hourly + daily recorder statistics for a given day offset (0 = today, -1 = yesterday). */
-    virtual bool fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids) = 0;
+    /** @brief Request bucketed + total recorder statistics for a given period and offset (0 = current, -1 = previous). */
+    virtual bool fetch_energy_day_stats(int day_offset, const std::vector<std::string>& stat_ids, EnergyPeriod period = EnergyPeriod::Day) = 0;
 
     /** @brief Request last 24h numeric history for an entity via history/history_during_period. */
     virtual bool fetch_entity_history(const std::string& entity_id) = 0;
