@@ -58,3 +58,6 @@ mise exec -- xmake run controlscreen_sim --screenshots
   - Never combine `LV_SIZE_CONTENT` width with `LV_FLEX_ALIGN_END` on `theme::make_row` (use `LV_FLEX_ALIGN_START` inside a `SPACE_BETWEEN` parent).
   - To resize an `lv_image`, use `lv_obj_set_size(img, w, h)` + `lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH)`.
   - On `LV_EVENT_LONG_PRESSED` opening a modal, call `lv_indev_wait_release(lv_indev_active())` before opening the modal.
+- **Releases & `VERSION`**:
+  - **Always bump `VERSION` when making a release** (e.g. set `VERSION` to `X.Y.Z-beta` before creating and pushing tag `vX.Y.Z`). Never cut a release tag without bumping `VERSION`.
+  - Local ESP-IDF builds read `VERSION` (auto-appending `-beta` if absent), while CI sets `MURIS_VERSION=vX.Y.Z` for the stable firmware artifact and auto-bumps `VERSION` on `main` to `X.Y.(Z+1)-beta`.
