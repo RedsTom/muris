@@ -27,7 +27,7 @@ std::string preset_mode_label(const std::string& preset) {
 }
 
 std::string vacuum_state_label(const std::string& state, bool full) {
-    if (state == "idle") return full ? i18n::kVacIdle : i18n::kVacIdle;
+    if (state == "idle") return i18n::kVacIdle;
     if (state == "cleaning") return full ? i18n::kVacCleaningFull : i18n::kVacCleaning;
     if (state == "docked") return full ? i18n::kVacDockedFull : i18n::kVacDocked;
     if (state == "paused") return i18n::kVacPaused;

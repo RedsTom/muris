@@ -265,7 +265,10 @@ void WeatherManager::set_preview_weather(WeatherCondition cond) {
 }
 
 const char* WeatherManager::wind_dir_label(float bearing_deg) {
-    const int idx = static_cast<int>(std::fmod(bearing_deg + 22.5f, 360.0f) / 45.0f) & 7;
+    if (!std::isfinite(bearing_deg)) return i18n::kWindDirs[0];
+    float norm = std::fmod(bearing_deg + 22.5f, 360.0f);
+    if (norm < 0.0f) norm += 360.0f;
+    const int idx = static_cast<int>(norm / 45.0f) & 7;
     return i18n::kWindDirs[idx];
 }
 

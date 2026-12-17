@@ -12,12 +12,17 @@
 #endif
 
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 namespace app::util {
 
@@ -138,9 +143,42 @@ inline std::tm local_time_now() {
 }
 
 /** @brief Extract the Home Assistant domain prefix before the first '.'. */
-inline std::string entity_domain(std::string_view entity_id) {
+inline std::string_view entity_domain(std::string_view entity_id) {
     const auto dot = entity_id.find('.');
-    return (dot == std::string_view::npos) ? std::string{} : std::string(entity_id.substr(0, dot));
+    return (dot == std::string_view::npos) ? std::string_view{} : entity_id.substr(0, dot);
+}
+
+/** @brief Atomically write content to a file using a temporary file and rename. */
+inline bool write_file_atomic(const std::string& path, const std::string& content) {
+    const std::string tmp_path = path + ".tmp";
+    bool write_ok = false;
+    {
+        std::FILE* f = std::fopen(tmp_path.c_str(), "wb");
+        if (f) {
+            const std::size_t written = std::fwrite(content.data(), 1, content.size(), f);
+            const bool flushed = (std::fflush(f) == 0);
+#if !defined(_WIN32)
+            const bool synced = (fsync(fileno(f)) == 0);
+#else
+            const bool synced = true;
+#endif
+            const int closed = std::fclose(f);
+            write_ok = (written == content.size()) && flushed && synced && (closed == 0);
+        }
+    }
+    if (!write_ok) {
+        std::remove(tmp_path.c_str());
+        return false;
+    }
+#if defined(_WIN32)
+    // Windows std::rename fails when the target exists: remove it first.
+    std::remove(path.c_str());
+#endif
+    if (std::rename(tmp_path.c_str(), path.c_str()) != 0) {
+        std::remove(tmp_path.c_str());
+        return false;
+    }
+    return true;
 }
 
 } // namespace app::util

@@ -54,14 +54,14 @@ HomeLayout parse_home_layout(const std::string& json_text) {
         if (const cJSON* ents = cJSON_GetObjectItemCaseSensitive(item, "entities"); cJSON_IsArray(ents)) {
             const cJSON* e = nullptr;
             cJSON_ArrayForEach(e, ents) {
-                if (w.entities.size() >= 6) break;
+                if (w.entities.size() >= kMaxWidgetEntities) break;
                 if (cJSON_IsString(e) && e->valuestring && e->valuestring[0]) {
                     w.entities.emplace_back(e->valuestring);
                 }
             }
         }
         out.widgets.push_back(std::move(w));
-        if (out.widgets.size() >= 12) break;
+        if (out.widgets.size() >= kMaxHomeWidgets) break;
     }
     if (out.widgets.empty()) return default_home_layout();
     bool selected = false;
@@ -93,13 +93,13 @@ std::string serialize_home_layout(const HomeLayout& layout) {
     cJSON* arr = cJSON_AddArrayToObject(root.get(), "widgets");
     for (const auto& w : layout.widgets) {
         if (!is_known_home_widget(w.type) || arr == nullptr) continue;
-        if (cJSON_GetArraySize(arr) >= 12) break;
+        if (cJSON_GetArraySize(arr) >= static_cast<int>(kMaxHomeWidgets)) break;
         cJSON* o = cJSON_CreateObject();
         cJSON_AddStringToObject(o, "type", w.type.c_str());
         cJSON_AddBoolToObject(o, "enabled", w.enabled);
         cJSON_AddNumberToObject(o, "option", w.option);
         cJSON* ents = cJSON_AddArrayToObject(o, "entities");
-        for (std::size_t i = 0; i < w.entities.size() && i < 6; ++i) {
+        for (std::size_t i = 0; i < w.entities.size() && i < kMaxWidgetEntities; ++i) {
             cJSON_AddItemToArray(ents, cJSON_CreateString(w.entities[i].c_str()));
         }
         cJSON_AddItemToArray(arr, o);

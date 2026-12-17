@@ -232,3 +232,54 @@ TEST_CASE(ws_failed_result_reports_error_and_finishes_energy) {
     CHECK(sent.back().find("config/device_registry/list") != std::string::npos);
     (void)error_detail;
 }
+
+TEST_CASE(ws_error_object_non_array_registry_and_energy_gen) {
+    std::vector<std::string> sent;
+    HaWsProtocol proto([&](const std::string& s) { sent.push_back(s); return true; });
+    std::string last_err;
+    int err_count = 0;
+    int stats_calls = 0;
+    int last_day_offset = 999;
+    std::vector<HaEnergyDayStat> last_stats;
+
+    IHaClient::Callbacks cb;
+    cb.on_error = [&](int, const std::string& d) { ++err_count; last_err = d; };
+    cb.on_energy_stats = [&](int day, const std::vector<HaEnergyDayStat>& s) {
+        ++stats_calls;
+        last_day_offset = day;
+        last_stats = s;
+    };
+    proto.set_callbacks(std::move(cb));
+    proto.reset("tok");
+    proto.set_conn_state(HaConnState::Connected);
+
+    // Error object with code and message is parsed cleanly.
+    CHECK(proto.send_get_states()); // id 1
+    proto.handle_message("{\"id\":1,\"type\":\"result\",\"success\":false,\"error\":{\"code\":\"unknown_err\",\"message\":\"bad request\"}}");
+    CHECK_EQ(err_count, 1);
+    CHECK_EQ(last_err, std::string("unknown_err: bad request"));
+
+    // Non-array registry result still advances the registry chain.
+    CHECK(proto.send_fetch_registries()); // id 2 (Areas)
+    const std::size_t before = sent.size();
+    proto.handle_message("{\"id\":2,\"type\":\"result\",\"success\":true,\"result\":{}}");
+    CHECK_EQ(err_count, 2);
+    CHECK(sent.size() == before + 1);
+    CHECK(sent.back().find("config/device_registry/list") != std::string::npos);
+
+    // Energy generation counter ignores late replies from older day requests.
+    CHECK(proto.send_fetch_energy_day_stats(-1, {"sensor.e"})); // id 4 (hourly), 5 (daily)
+    CHECK(proto.send_fetch_energy_day_stats(-2, {"sensor.e"})); // id 6 (hourly), 7 (daily)
+    // Late replies for -1 must be ignored.
+    proto.handle_message("{\"id\":4,\"type\":\"result\",\"success\":true,\"result\":{\"sensor.e\":[]}}");
+    proto.handle_message("{\"id\":5,\"type\":\"result\",\"success\":true,\"result\":{\"sensor.e\":[{\"change\":1.5}]}}");
+    CHECK_EQ(stats_calls, 0);
+
+    // Replies for -2 are accepted.
+    proto.handle_message("{\"id\":6,\"type\":\"result\",\"success\":true,\"result\":{\"sensor.e\":[]}}");
+    proto.handle_message("{\"id\":7,\"type\":\"result\",\"success\":true,\"result\":{\"sensor.e\":[{\"change\":2.5}]}}");
+    CHECK_EQ(stats_calls, 1);
+    CHECK_EQ(last_day_offset, -2);
+    CHECK_EQ(last_stats.size(), static_cast<std::size_t>(1));
+    CHECK_EQ(last_stats[0].daily_total, 2.5f);
+}

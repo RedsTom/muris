@@ -19,13 +19,15 @@ struct DeviceCacheSnapshot {
     std::vector<ClimateEntity> climates;
     std::vector<AlarmEntity> alarms;
     std::vector<VacuumEntity> vacuums;
+    std::vector<ActionEntity> actions;
     std::vector<TempSensorEntity> temp_sensors;
     std::vector<TempSensorEntity> humidity_sensors;
 
     [[nodiscard]] bool empty() const {
         return lights.empty() && covers.empty() && locks.empty() &&
                binary_sensors.empty() && climates.empty() && alarms.empty() &&
-               vacuums.empty() && temp_sensors.empty() && humidity_sensors.empty();
+               vacuums.empty() && actions.empty() &&
+               temp_sensors.empty() && humidity_sensors.empty();
     }
 };
 

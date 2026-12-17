@@ -11,6 +11,7 @@
 #include "../platform/ha_client.h"
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <unordered_map>
@@ -90,6 +91,7 @@ private:
     struct PendingRequest {
         ReqKind kind = ReqKind::GetStates;
         std::string context;
+        uint32_t gen = 0;
     };
 
     bool send_json_obj(::cJSON* obj);
@@ -99,11 +101,12 @@ private:
         const char* extra_key = nullptr,
         const char* extra_val = nullptr
     );
-    void track(int msg_id, ReqKind kind, const std::string& context = {});
+    void track(int msg_id, ReqKind kind, const std::string& context = {}, uint32_t gen = 0);
 
     void dispatch_root(::cJSON* root);
     void handle_result(::cJSON* root);
     void handle_failed_result(int msg_id, const std::string& detail);
+    void handle_failed_request(int msg_id, const PendingRequest& req, const std::string& detail);
     void handle_forecast_result(::cJSON* res, bool is_hourly, const std::string& entity_id);
     void handle_energy_prefs_result(::cJSON* res);
     void handle_energy_stats_result(::cJSON* res, bool is_hourly);
@@ -124,6 +127,7 @@ private:
     std::unordered_map<int, PendingRequest> pending_;
 
     int energy_day_offset_ = 0;
+    uint32_t energy_req_gen_ = 0;
     std::vector<std::string> energy_stat_ids_;
     std::unordered_map<std::string, HaEnergyDayStat> energy_pending_;
     bool energy_hourly_done_ = false;

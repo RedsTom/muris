@@ -12,6 +12,7 @@
 #include "settings_store.hpp"
 #include "weather_manager.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -141,7 +142,7 @@ public:
     void set_bottom_nav_hidden_mask(uint32_t mask);
     void set_bottom_nav_page_hidden(uint32_t bit, bool hidden);
 
-    [[nodiscard]] HomeLayout home_layout() const { return parse_home_layout(settings_.home_layout_json); }
+    [[nodiscard]] const HomeLayout& home_layout() const { return cached_home_layout_; }
     void set_home_layout(const HomeLayout& layout);
 
     [[nodiscard]] const std::string& ota_manifest_url() const { return settings_.ota_manifest_url; }
@@ -295,6 +296,8 @@ private:
         const std::string& data_json
     );
     void apply_settings(const PersistedSettings& loaded);
+    void refresh_home_layout_cache();
+    void clear_ha_entities();
     [[nodiscard]] std::string entity_display_name(const std::string& entity_id) const;
     void refresh_entity_names();
     void persist_settings();
@@ -348,6 +351,9 @@ private:
     bool cache_saved_this_session_ = false;
     int cache_save_attempts_ = 0;
     PersistedSettings settings_;
+    HomeLayout cached_home_layout_;
+    std::string cached_home_layout_json_;
+    bool home_layout_cached_ = false;
     std::string settings_backup_path_ = "controlscreen_settings_backup.json";
     bool ha_config_locked_ = false;
 

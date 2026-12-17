@@ -2,7 +2,10 @@
 
 #include "json_helpers.hpp"
 
+#include <algorithm>
 #include <cctype>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <vector>
@@ -29,7 +32,15 @@ std::vector<long> version_parts(const std::string& v) {
         long n = 0;
         bool any = false;
         for (char c : item) {
-            if (c >= '0' && c <= '9') { n = n * 10 + (c - '0'); any = true; }
+            if (c >= '0' && c <= '9') {
+                const int digit = c - '0';
+                if (n <= (std::numeric_limits<long>::max() - digit) / 10) {
+                    n = n * 10 + digit;
+                } else {
+                    n = std::numeric_limits<long>::max();
+                }
+                any = true;
+            }
             else break;
         }
         parts.push_back(any ? n : 0);
@@ -48,7 +59,10 @@ bool OtaManager::parse_manifest(const std::string& body, OtaManifest& out) {
     m.url = util::json_str(root.get(), "url");
     m.sha256 = util::json_str(root.get(), "sha256");
     m.notes = util::json_str(root.get(), "notes");
-    m.size = static_cast<uint32_t>(util::json_num(root.get(), "size", 0.0));
+    const double raw_size = util::json_num(root.get(), "size", 0.0);
+    m.size = (std::isfinite(raw_size) && raw_size > 0.0)
+        ? static_cast<uint32_t>(std::min(raw_size, static_cast<double>(std::numeric_limits<uint32_t>::max())))
+        : 0u;
     if (m.version.empty() || m.url.empty() || !is_sha256_hex(m.sha256)) return false;
     if (m.url.rfind("https://", 0) != 0 && m.url.rfind("http://", 0) != 0) return false;
     out = std::move(m);

@@ -20,7 +20,7 @@ public:
         return true;
     }
     bool reconnect() override { return true; }
-    void disconnect() override {}
+    void disconnect() override { ++disconnect_calls; }
     void poll() override {}
 
     bool get_states() override { ++get_states_calls; return true; }
@@ -45,6 +45,7 @@ public:
         const std::string& service_data_json = {}
     ) override {
         if (fail_services) return false;
+        ++service_calls;
         last_domain = domain;
         last_service = service;
         last_entity_id = entity_id;
@@ -67,6 +68,8 @@ public:
     std::string last_entity_id;
     std::string last_service_data;
     int get_states_calls = 0;
+    int disconnect_calls = 0;
+    int service_calls = 0;
     int last_day_offset = 0;
     std::vector<std::string> last_stat_ids;
     std::vector<std::string> weather_requests;

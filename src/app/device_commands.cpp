@@ -73,9 +73,13 @@ void DeviceCommandService::set_light_rgb(std::vector<LightEntity>& lights, const
     });
 }
 
-void DeviceCommandService::turn_off_all_lights(std::vector<LightEntity>& lights) {
+void DeviceCommandService::turn_off_all_lights(
+    std::vector<LightEntity>& lights,
+    const std::function<bool(const std::string&)>& is_hidden
+) {
     for (auto& l : lights) {
         if (!l.is_on) continue;
+        if (is_hidden && is_hidden(l.entity_id)) continue;
         const bool previous = l.is_on;
         l.is_on = false;
         changed_ = true;

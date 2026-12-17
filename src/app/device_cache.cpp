@@ -2,9 +2,19 @@
 
 #include "json_helpers.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace app {
+namespace {
+
+uint8_t clamp_u8(double v, uint8_t fallback = 255) {
+    if (!std::isfinite(v)) return fallback;
+    return static_cast<uint8_t>(std::clamp(v, 0.0, 255.0));
+}
+
+} // namespace
 
 FileDeviceCacheStore::FileDeviceCacheStore(std::string path) : path_(std::move(path)) {}
 
@@ -22,11 +32,7 @@ std::string FileDeviceCacheStore::load_raw() const {
 }
 
 bool FileDeviceCacheStore::save_raw(const std::string& json) const {
-    std::FILE* f = std::fopen(path_.c_str(), "wb");
-    if (!f) return false;
-    const std::size_t written = std::fwrite(json.data(), 1, json.size(), f);
-    const int rc = std::fclose(f);
-    return written == json.size() && rc == 0;
+    return util::write_file_atomic(path_, json);
 }
 
 std::string serialize_device_cache(const DeviceCacheSnapshot& snap) {
@@ -149,6 +155,19 @@ std::string serialize_device_cache(const DeviceCacheSnapshot& snap) {
         cJSON_AddItemToArray(vac_arr, o);
     }
 
+    auto* act_arr = cJSON_AddArrayToObject(root.get(), "act");
+    for (const auto& a : snap.actions) {
+        cJSON* o = cJSON_CreateObject();
+        cJSON_AddStringToObject(o, "id", a.entity_id.c_str());
+        cJSON_AddStringToObject(o, "n", a.name.c_str());
+        if (!a.area_id.empty()) cJSON_AddStringToObject(o, "a", a.area_id.c_str());
+        if (a.is_script) cJSON_AddBoolToObject(o, "sc", true);
+        cJSON_AddBoolToObject(o, "av", a.available);
+        if (a.running) cJSON_AddBoolToObject(o, "rn", true);
+        if (!a.last_triggered.empty()) cJSON_AddStringToObject(o, "lt", a.last_triggered.c_str());
+        cJSON_AddItemToArray(act_arr, o);
+    }
+
     auto* t_arr = cJSON_AddArrayToObject(root.get(), "t");
     for (const auto& t : snap.temp_sensors) {
         cJSON* o = cJSON_CreateObject();
@@ -218,9 +237,9 @@ bool deserialize_device_cache(const std::string& json_text, DeviceCacheSnapshot&
             e.min_kelvin = static_cast<int>(util::json_num(item, "mink", 2200.0));
             e.max_kelvin = static_cast<int>(util::json_num(item, "maxk", 6500.0));
             e.supports_rgb = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "sr"));
-            e.rgb_r = static_cast<uint8_t>(util::json_num(item, "rgb_r", 255.0));
-            e.rgb_g = static_cast<uint8_t>(util::json_num(item, "rgb_g", 255.0));
-            e.rgb_b = static_cast<uint8_t>(util::json_num(item, "rgb_b", 255.0));
+            e.rgb_r = clamp_u8(util::json_num(item, "rgb_r", 255.0));
+            e.rgb_g = clamp_u8(util::json_num(item, "rgb_g", 255.0));
+            e.rgb_b = clamp_u8(util::json_num(item, "rgb_b", 255.0));
             out.lights.push_back(std::move(e));
         }
     }
@@ -318,6 +337,22 @@ bool deserialize_device_cache(const std::string& json_text, DeviceCacheSnapshot&
             e.state = util::json_str(item, "s", "docked");
             e.battery_level = static_cast<int>(util::json_num(item, "bat", -1.0));
             out.vacuums.push_back(std::move(e));
+        }
+    }
+
+    if (const cJSON* arr = cJSON_GetObjectItemCaseSensitive(root.get(), "act"); cJSON_IsArray(arr)) {
+        const cJSON* item = nullptr;
+        cJSON_ArrayForEach(item, arr) {
+            ActionEntity e;
+            e.entity_id = util::json_str(item, "id");
+            if (e.entity_id.empty()) continue;
+            e.name = util::json_str(item, "n", e.entity_id.c_str());
+            e.area_id = util::json_str(item, "a", kUnassignedAreaId);
+            e.is_script = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "sc"));
+            e.available = !cJSON_IsFalse(cJSON_GetObjectItemCaseSensitive(item, "av"));
+            e.running = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(item, "rn"));
+            e.last_triggered = util::json_str(item, "lt");
+            out.actions.push_back(std::move(e));
         }
     }
 

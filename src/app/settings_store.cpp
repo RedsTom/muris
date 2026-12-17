@@ -3,53 +3,52 @@
 #include "json_helpers.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <sstream>
 
-#if !defined(_WIN32)
-#include <unistd.h>
-#endif
-
 namespace app {
+namespace {
 
-PersistedSettings deserialize_settings_json(const std::string& json_text) {
+PersistedSettings deserialize_settings_tree(const cJSON* root) {
     PersistedSettings out;
-    if (json_text.empty()) return out;
-
-    util::JsonPtr root(cJSON_Parse(json_text.c_str()));
     if (!root) return out;
 
-    if (cJSON* amb = cJSON_GetObjectItemCaseSensitive(root.get(), "ambiance_mode"); cJSON_IsNumber(amb)) {
+    if (cJSON* amb = cJSON_GetObjectItemCaseSensitive(root, "ambiance_mode"); cJSON_IsNumber(amb)) {
         out.ambiance_mode = std::clamp(amb->valueint, 0, 2);
     }
-    if (cJSON* bri = cJSON_GetObjectItemCaseSensitive(root.get(), "brightness"); cJSON_IsNumber(bri)) {
+    if (cJSON* bri = cJSON_GetObjectItemCaseSensitive(root, "brightness"); cJSON_IsNumber(bri)) {
         out.brightness = std::clamp(bri->valueint, 10, 100);
     }
-    if (cJSON* nm = cJSON_GetObjectItemCaseSensitive(root.get(), "night_mode_enabled"); cJSON_IsBool(nm)) {
+    if (cJSON* nm = cJSON_GetObjectItemCaseSensitive(root, "night_mode_enabled"); cJSON_IsBool(nm)) {
         out.night_mode_enabled = cJSON_IsTrue(nm);
     }
-    if (cJSON* nb = cJSON_GetObjectItemCaseSensitive(root.get(), "night_brightness"); cJSON_IsNumber(nb)) {
+    if (cJSON* nb = cJSON_GetObjectItemCaseSensitive(root, "night_brightness"); cJSON_IsNumber(nb)) {
         out.night_brightness = std::clamp(nb->valueint, 10, 80);
     }
-    if (cJSON* slp = cJSON_GetObjectItemCaseSensitive(root.get(), "sleep_timeout_sec"); cJSON_IsNumber(slp)) {
+    if (cJSON* slp = cJSON_GetObjectItemCaseSensitive(root, "sleep_timeout_sec"); cJSON_IsNumber(slp)) {
         out.sleep_timeout_sec = std::max(0, slp->valueint);
     }
-    out.settings_pin = util::json_str(root.get(), "settings_pin");
-    out.pin_salt = util::json_str(root.get(), "pin_salt");
-    out.pin_hash = util::json_str(root.get(), "pin_hash");
-    out.ha_url = util::json_str(root.get(), "ha_url");
-    out.ha_token = util::json_str(root.get(), "ha_token");
-    out.ha_weather_entity = util::json_str(root.get(), "ha_weather_entity");
-    out.wifi_ssid = util::json_str(root.get(), "wifi_ssid");
-    out.wifi_password = util::json_str(root.get(), "wifi_password");
-    out.indoor_temp_entity = util::json_str(root.get(), "indoor_temp_entity");
-    out.ui_theme = static_cast<int>(util::json_num(root.get(), "ui_theme", 0.0)) != 0 ? 1 : 0;
-    out.bottom_nav_hidden_mask = static_cast<uint32_t>(util::json_num(root.get(), "bottom_nav_hidden_mask", 0.0));
-    out.home_layout_json = util::json_str(root.get(), "home_layout_json");
-    out.ota_manifest_url = util::json_str(root.get(), "ota_manifest_url");
+    out.settings_pin = util::json_str(root, "settings_pin");
+    out.pin_salt = util::json_str(root, "pin_salt");
+    out.pin_hash = util::json_str(root, "pin_hash");
+    out.ha_url = util::json_str(root, "ha_url");
+    out.ha_token = util::json_str(root, "ha_token");
+    out.ha_weather_entity = util::json_str(root, "ha_weather_entity");
+    out.wifi_ssid = util::json_str(root, "wifi_ssid");
+    out.wifi_password = util::json_str(root, "wifi_password");
+    out.indoor_temp_entity = util::json_str(root, "indoor_temp_entity");
+    out.ui_theme = static_cast<int>(util::json_num(root, "ui_theme", 0.0)) != 0 ? 1 : 0;
+    const double raw_mask = util::json_num(root, "bottom_nav_hidden_mask", 0.0);
+    out.bottom_nav_hidden_mask = (std::isfinite(raw_mask) && raw_mask >= 0.0)
+        ? static_cast<uint32_t>(std::min(raw_mask, static_cast<double>(std::numeric_limits<uint32_t>::max())))
+        : 0u;
+    out.home_layout_json = util::json_str(root, "home_layout_json");
+    out.ota_manifest_url = util::json_str(root, "ota_manifest_url");
 
-    if (cJSON* wps = cJSON_GetObjectItemCaseSensitive(root.get(), "wifi_profiles"); cJSON_IsArray(wps)) {
+    if (cJSON* wps = cJSON_GetObjectItemCaseSensitive(root, "wifi_profiles"); cJSON_IsArray(wps)) {
         cJSON* it = nullptr;
         cJSON_ArrayForEach(it, wps) {
             if (!cJSON_IsObject(it)) continue;
@@ -60,7 +59,7 @@ PersistedSettings deserialize_settings_json(const std::string& json_text) {
         }
     } // keep legacy single credential in wifi_ssid/wifi_password for backward compat
 
-    if (cJSON* hidden = cJSON_GetObjectItemCaseSensitive(root.get(), "hidden_entities"); cJSON_IsArray(hidden)) {
+    if (cJSON* hidden = cJSON_GetObjectItemCaseSensitive(root, "hidden_entities"); cJSON_IsArray(hidden)) {
         cJSON* item = nullptr;
         cJSON_ArrayForEach(item, hidden) {
             if (cJSON_IsString(item) && item->valuestring) {
@@ -68,7 +67,7 @@ PersistedSettings deserialize_settings_json(const std::string& json_text) {
             }
         }
     }
-    if (cJSON* cnames = cJSON_GetObjectItemCaseSensitive(root.get(), "custom_names"); cJSON_IsObject(cnames)) {
+    if (cJSON* cnames = cJSON_GetObjectItemCaseSensitive(root, "custom_names"); cJSON_IsObject(cnames)) {
         cJSON* item = nullptr;
         cJSON_ArrayForEach(item, cnames) {
             if (item->string && cJSON_IsString(item) && item->valuestring && item->valuestring[0] != '\0') {
@@ -77,6 +76,14 @@ PersistedSettings deserialize_settings_json(const std::string& json_text) {
         }
     }
     return out;
+}
+
+} // namespace
+
+PersistedSettings deserialize_settings_json(const std::string& json_text) {
+    if (json_text.empty()) return {};
+    util::JsonPtr root(cJSON_Parse(json_text.c_str()));
+    return deserialize_settings_tree(root.get());
 }
 
 bool deserialize_settings_json_strict(const std::string& json_text, PersistedSettings& out) {
@@ -98,7 +105,7 @@ bool deserialize_settings_json_strict(const std::string& json_text, PersistedSet
         }
     }
     if (!has_known_key) return false;
-    out = deserialize_settings_json(json_text);
+    out = deserialize_settings_tree(root.get());
     return true;
 }
 
@@ -168,50 +175,13 @@ PersistedSettings SettingsStore::load() const {
 bool SettingsStore::save(const PersistedSettings& settings) const {
     const std::string text = serialize_settings_json(settings);
     if (text.empty()) return false;
-
-    const std::string tmp_path = file_path_ + ".tmp";
-    bool write_ok = false;
-    {
-        std::FILE* f = std::fopen(tmp_path.c_str(), "wb");
-        if (f) {
-            const std::size_t written = std::fwrite(text.data(), 1, text.size(), f);
-            const bool flushed = (std::fflush(f) == 0);
-#if !defined(_WIN32)
-            const bool synced = (fsync(fileno(f)) == 0);
-#else
-            const bool synced = true;
-#endif
-            const int closed = std::fclose(f);
-            write_ok = (written == text.size()) && flushed && synced && (closed == 0);
-        }
-    }
-
-    if (!write_ok) {
-        std::remove(tmp_path.c_str());
-        return false;
-    }
-
-#if defined(_WIN32)
-    // Windows std::rename fails when the target exists: remove it first.
-    std::remove(file_path_.c_str());
-#endif
-    // POSIX rename() atomically replaces the target.
-    if (std::rename(tmp_path.c_str(), file_path_.c_str()) != 0) {
-        std::remove(tmp_path.c_str());
-        return false;
-    }
-    return true;
+    return util::write_file_atomic(file_path_, text);
 }
 
 bool write_settings_backup(const std::string& path, const PersistedSettings& settings) {
     const std::string json = serialize_settings_json(settings, false);
     if (json.empty()) return false;
-    std::FILE* f = std::fopen(path.c_str(), "wb");
-    if (!f) return false;
-    const std::size_t written = std::fwrite(json.data(), 1, json.size(), f);
-    const bool flushed = (std::fflush(f) == 0);
-    const int rc = std::fclose(f);
-    return written == json.size() && flushed && rc == 0;
+    return util::write_file_atomic(path, json);
 }
 
 SettingsBackupRead read_settings_backup(const std::string& path, PersistedSettings& out) {

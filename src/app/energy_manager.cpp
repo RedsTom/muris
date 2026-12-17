@@ -197,6 +197,7 @@ void EnergyManager::on_disconnected() {
 std::string EnergyManager::format_day_title(int day_offset) {
     std::tm tm_val = util::local_time_now();
     tm_val.tm_mday += day_offset;
+    tm_val.tm_isdst = -1;
     std::mktime(&tm_val);
 
     const char* day_name = (tm_val.tm_wday >= 0 && tm_val.tm_wday < 7) ? i18n::kDaysFull[tm_val.tm_wday] : "";

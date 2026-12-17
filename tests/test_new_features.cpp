@@ -252,3 +252,119 @@ TEST_CASE(ota_manifest_version_and_install_flow) {
     CHECK(!ota3.check("https://example.com/manifest.json", "1.0.0"));
     CHECK(ota3.state() == OtaState::Failed);
 }
+
+TEST_CASE(app_state_noop_updates_hidden_filters_and_url_reset) {
+    test::MockHaClient client;
+    MemorySettingsStore store;
+    MemoryCacheStore cache;
+    AppState state(client, &store, &cache);
+    state.on_ha_conn(ha::HaConnState::Connected, "ok");
+
+    ha::HaEntityUpdate l1{"light.a", "on", "{\"friendly_name\":\"Light A\",\"brightness\":128}"};
+    ha::HaEntityUpdate l2{"light.b", "on", "{\"friendly_name\":\"Light B\",\"brightness\":255}"};
+    state.on_ha_entity(l1);
+    state.on_ha_entity(l2);
+    state.clear_dirty();
+
+    // Identical no-op update must not mark values_dirty_.
+    state.on_ha_entity(l1);
+    CHECK(!state.is_values_dirty());
+
+    // Unsupported domain must be ignored without setting values_dirty_.
+    state.on_ha_entity(ha::HaEntityUpdate{"media_player.tv", "playing", "{\"friendly_name\":\"TV\"}"});
+    CHECK(!state.is_values_dirty());
+
+    // Hiding light.b excludes it from active_light_count() and turn_off_all_lights().
+    CHECK_EQ(state.active_light_count(), 2);
+    state.set_entity_hidden("light.b", true);
+    CHECK_EQ(state.active_light_count(), 1);
+    client.service_calls = 0;
+    state.turn_off_all_lights();
+    CHECK_EQ(client.service_calls, 1);
+    CHECK_EQ(client.last_entity_id, std::string("light.a"));
+    CHECK(state.lights()[1].is_on);
+
+    // Hiding temperature sensors excludes them from indoor/outdoor resolution.
+    state.on_ha_entity(ha::HaEntityUpdate{
+        "sensor.out_temp", "5.0",
+        "{\"friendly_name\":\"Outdoor\",\"device_class\":\"temperature\",\"unit_of_measurement\":\"°C\"}"
+    });
+    state.on_ha_entity(ha::HaEntityUpdate{
+        "sensor.room_temp", "21.0",
+        "{\"friendly_name\":\"Room\",\"device_class\":\"temperature\",\"unit_of_measurement\":\"°C\"}"
+    });
+    CHECK(state.resolve_outdoor_temp().has_value());
+    CHECK_EQ(*state.resolve_outdoor_temp(), 5.0f);
+    CHECK(state.resolve_indoor_temp().has_value());
+    CHECK_EQ(*state.resolve_indoor_temp(), 21.0f);
+
+    state.set_entity_hidden("sensor.out_temp", true);
+    state.set_entity_hidden("sensor.room_temp", true);
+    CHECK(!state.resolve_outdoor_temp().has_value());
+    CHECK(!state.resolve_indoor_temp().has_value());
+
+    // Changing HA URL clears stale entities; clearing URL/token disconnects.
+    state.set_ha_config("ws://other.local:8123/api/websocket", "tok2", "");
+    CHECK(state.lights().empty());
+    CHECK(state.temp_sensors().empty());
+    CHECK_EQ(client.last_url, std::string("ws://other.local:8123/api/websocket"));
+
+    state.set_ha_config("", "", "");
+    CHECK_EQ(client.disconnect_calls, 1);
+}
+
+TEST_CASE(app_state_actions_cache_history_cap_and_edge_cases) {
+    test::MockHaClient client;
+    MemorySettingsStore store;
+    MemoryCacheStore cache;
+    AppState state(client, &store, &cache);
+
+    state.on_ha_conn(ha::HaConnState::Connected, "ok");
+    client.states_received = true;
+
+    state.on_ha_entity(ha::HaEntityUpdate{"scene.movie", "unavailable", "{\"friendly_name\":\"Movie\"}"});
+    CHECK_EQ(state.actions().size(), static_cast<std::size_t>(1));
+    CHECK_EQ(state.alerts_summary().unavailable, 1);
+
+    state.set_custom_name("scene.movie", "Cinema");
+    CHECK_EQ(state.actions()[0].name, std::string("Cinema"));
+    state.set_custom_name("scene.movie", "");
+    CHECK_EQ(state.actions()[0].name, std::string("Movie"));
+
+    state.save_cache_if_ready();
+    CHECK(!cache.raw.empty());
+
+    // Reload into a fresh AppState from cache and verify actions_ & using_cached_data().
+    AppState restored(client, &store, &cache);
+    CHECK_EQ(restored.actions().size(), static_cast<std::size_t>(1));
+    CHECK_EQ(restored.actions()[0].entity_id, std::string("scene.movie"));
+    CHECK(restored.using_cached_data());
+
+    // History cache is capped at 32 entries.
+    for (int i = 0; i < 40; ++i) {
+        const std::string eid = "sensor.h" + std::to_string(i);
+        restored.on_entity_history(eid, {ha::HaHistoryPoint{100 + i, static_cast<float>(i)}});
+    }
+    int present = 0;
+    for (int i = 0; i < 40; ++i) {
+        if (restored.history_for("sensor.h" + std::to_string(i)) != nullptr) ++present;
+    }
+    CHECK(present <= 32);
+
+    // Wind direction handles negative bearings and NaN/Inf safely.
+    CHECK_EQ(std::string(WeatherManager::wind_dir_label(-90.0f)), std::string(i18n::kWindDirs[6]));
+    CHECK_EQ(std::string(WeatherManager::wind_dir_label(std::numeric_limits<float>::quiet_NaN())),
+             std::string(i18n::kWindDirs[0]));
+    CHECK_EQ(std::string(WeatherManager::wind_dir_label(std::numeric_limits<float>::infinity())),
+             std::string(i18n::kWindDirs[0]));
+
+    // OTA manifest size clamping and version overflow guard.
+    OtaManifest m;
+    CHECK(OtaManager::parse_manifest(
+        "{\"version\":\"99999999999999999999.0.0\",\"url\":\"https://example.com/fw.bin\","
+        "\"sha256\":\"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\","
+        "\"size\":-50}",
+        m));
+    CHECK_EQ(m.size, 0u);
+    CHECK(OtaManager::is_newer_version("99999999999999999999.0.0", "1.0.0"));
+}

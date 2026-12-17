@@ -10,6 +10,7 @@
 #include "domain_types.hpp"
 #include "../platform/ha_client.h"
 
+#include <cstdint>
 #include <functional>
 #include <string>
 #include <vector>
@@ -34,7 +35,10 @@ public:
     void set_light_brightness(std::vector<LightEntity>& lights, const std::string& entity_id, int percent);
     void set_light_color_temp(std::vector<LightEntity>& lights, const std::string& entity_id, int kelvin);
     void set_light_rgb(std::vector<LightEntity>& lights, const std::string& entity_id, uint8_t r, uint8_t g, uint8_t b);
-    void turn_off_all_lights(std::vector<LightEntity>& lights);
+    void turn_off_all_lights(
+        std::vector<LightEntity>& lights,
+        const std::function<bool(const std::string&)>& is_hidden = {}
+    );
     void send_cover_command(std::vector<CoverEntity>& covers, const std::string& entity_id, CoverCommand cmd, int position);
     void adjust_climate_temp(std::vector<ClimateEntity>& climates, const std::string& entity_id, float delta);
     void set_climate_temp(std::vector<ClimateEntity>& climates, const std::string& entity_id, float target_temp);
