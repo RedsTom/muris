@@ -23,6 +23,16 @@ constexpr lv_coord_t kHeaderPadBottom = 36;
 constexpr lv_coord_t kSnowLayerH = 560;
 constexpr int16_t kSnowResetY = 545;
 constexpr uint32_t kFxTickMs = 16;
+constexpr int16_t kRainPad = 2;
+
+lv_area_t rain_drop_area(int16_t ox, int16_t oy, int16_t x, int16_t y, int16_t dx, int16_t len) {
+    return {
+        static_cast<int32_t>(ox + x - dx - kRainPad),
+        static_cast<int32_t>(oy + y - kRainPad),
+        static_cast<int32_t>(ox + x + kRainPad),
+        static_cast<int32_t>(oy + y + len + kRainPad),
+    };
+}
 
 bool is_stormy(app::WeatherCondition cond) {
     return cond == app::WeatherCondition::Rainy ||
@@ -203,25 +213,54 @@ void LockScreenView::build_rain_layer() {
         return seed >> 16;
     };
 
-    for (auto& r : raindrops_) {
-        const int16_t len = static_cast<int16_t>(12 + (next_rand() % 14));
-        r.x = static_cast<int16_t>(next_rand() % (theme::kScreenWidth - 24) + 12);
+    const int32_t slot_w = theme::kScreenWidth / static_cast<int32_t>(kRainDropCount);
+    for (std::size_t i = 0; i < kRainDropCount; ++i) {
+        auto& r = raindrops_[i];
+        r.len = static_cast<int16_t>(16 + (next_rand() % 14));
+        r.dx = static_cast<int16_t>((r.len + 2) / 5);
+        r.opa = static_cast<lv_opa_t>(85 + (next_rand() % 90));
+        const int32_t base_x = static_cast<int32_t>(i) * slot_w + static_cast<int32_t>(next_rand() % static_cast<uint32_t>(slot_w));
+        r.x = static_cast<int16_t>(std::clamp<int32_t>(base_x, 12, theme::kScreenWidth - 12));
         r.y = static_cast<int16_t>(next_rand() % (kSnowResetY - 5));
         r.x_milli = static_cast<int32_t>(r.x) * 1000;
         r.y_milli = static_cast<int32_t>(r.y) * 1000;
-        r.speed = static_cast<int16_t>((12 + (next_rand() % 11)) * 20);
-        r.drift = -20;
-        r.streak = lv_obj_create(rain_layer_);
-        lv_obj_set_size(r.streak, 2, len);
-        lv_obj_set_pos(r.streak, r.x, r.y);
-        lv_obj_set_style_radius(r.streak, 2, 0);
-        lv_obj_set_style_bg_color(r.streak, theme::col_on_sky(), 0);
-        lv_obj_set_style_bg_opa(r.streak, static_cast<lv_opa_t>(70 + (next_rand() % 90)), 0);
-        lv_obj_set_style_border_width(r.streak, 0, 0);
-        lv_obj_set_style_transform_angle(r.streak, 120, 0);
-        lv_obj_set_style_transform_pivot_x(r.streak, 1, 0);
-        lv_obj_set_style_transform_pivot_y(r.streak, len / 2, 0);
-        lv_obj_remove_flag(r.streak, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+        r.speed = static_cast<int16_t>((13 + (next_rand() % 10)) * 22);
+        r.drift = static_cast<int16_t>(-(r.speed / 5));
+    }
+
+    lv_obj_add_event_cb(rain_layer_, [](lv_event_t* e) {
+        static_cast<LockScreenView*>(lv_event_get_user_data(e))->draw_rain_layer(e);
+    }, LV_EVENT_DRAW_MAIN, this);
+}
+
+void LockScreenView::draw_rain_layer(lv_event_t* e) {
+    if (!rain_active_) return;
+    lv_layer_t* layer = lv_event_get_layer(e);
+    if (!layer) return;
+
+    lv_area_t coords;
+    lv_obj_get_coords(rain_layer_, &coords);
+    const int16_t ox = static_cast<int16_t>(coords.x1);
+    const int16_t oy = static_cast<int16_t>(coords.y1);
+    const lv_area_t& clip = layer->_clip_area;
+
+    lv_draw_line_dsc_t dsc;
+    lv_draw_line_dsc_init(&dsc);
+    dsc.color = theme::col_on_sky();
+    dsc.width = 2;
+    dsc.raw_end = 1;
+
+    for (const auto& r : raindrops_) {
+        const lv_area_t box = rain_drop_area(ox, oy, r.x, r.y, r.dx, r.len);
+        if (box.x2 < clip.x1 || box.x1 > clip.x2 || box.y2 < clip.y1 || box.y1 > clip.y2) {
+            continue;
+        }
+        dsc.opa = r.opa;
+        dsc.p1.x = static_cast<lv_value_precise_t>(ox + r.x);
+        dsc.p1.y = static_cast<lv_value_precise_t>(oy + r.y);
+        dsc.p2.x = static_cast<lv_value_precise_t>(ox + r.x - r.dx);
+        dsc.p2.y = static_cast<lv_value_precise_t>(oy + r.y + r.len);
+        lv_draw_line(layer, &dsc);
     }
 }
 
@@ -260,6 +299,11 @@ void LockScreenView::build_snow_layer() {
 }
 
 void LockScreenView::step_fx() {
+    if (!root_ || lv_obj_has_flag(root_, LV_OBJ_FLAG_HIDDEN)) {
+        last_fx_ms_ = 0;
+        return;
+    }
+
     const uint32_t now = lv_tick_get();
     uint32_t dt = last_fx_ms_ ? lv_tick_elaps(last_fx_ms_) : 0;
     last_fx_ms_ = now;
@@ -280,19 +324,57 @@ void LockScreenView::step_fx() {
         }
     }
 
-    if (rain_active_) {
+    if (rain_active_ && rain_layer_) {
+        lv_area_t layer_coords;
+        lv_obj_get_coords(rain_layer_, &layer_coords);
+        const int16_t ox = static_cast<int16_t>(layer_coords.x1);
+        const int16_t oy = static_cast<int16_t>(layer_coords.y1);
+
+        auto invalidate_clipped = [&](const lv_area_t& a) {
+            const lv_area_t clipped{
+                std::max(a.x1, layer_coords.x1),
+                std::max(a.y1, layer_coords.y1),
+                std::min(a.x2, layer_coords.x2),
+                std::min(a.y2, layer_coords.y2),
+            };
+            if (clipped.x1 <= clipped.x2 && clipped.y1 <= clipped.y2) {
+                lv_obj_invalidate_area(rain_layer_, &clipped);
+            }
+        };
+
         for (auto& r : raindrops_) {
-            if (!r.streak) continue;
+            const int16_t old_x = r.x;
+            const int16_t old_y = r.y;
             r.y_milli += static_cast<int32_t>(r.speed) * dt_milli;
             r.x_milli += static_cast<int32_t>(r.drift) * dt_milli;
-            if (r.y_milli > static_cast<int32_t>(kSnowResetY) * 1000) r.y_milli = -24000;
-            if (r.x_milli < -10000) r.x_milli = static_cast<int32_t>(theme::kScreenWidth + 10) * 1000;
+            bool wrapped = false;
+            if (r.y_milli > static_cast<int32_t>(kSnowResetY) * 1000) {
+                r.y_milli = -static_cast<int32_t>(r.len + kRainPad + 2) * 1000;
+                wrapped = true;
+            }
+            if (r.x_milli < -static_cast<int32_t>(kRainPad + 4) * 1000) {
+                r.x_milli = static_cast<int32_t>(theme::kScreenWidth + r.dx + kRainPad + 4) * 1000;
+                wrapped = true;
+            }
             const int16_t nx = static_cast<int16_t>(r.x_milli / 1000);
             const int16_t ny = static_cast<int16_t>(r.y_milli / 1000);
-            if (nx != r.x || ny != r.y) {
+            if (nx != old_x || ny != old_y) {
+                const lv_area_t old_box = rain_drop_area(ox, oy, old_x, old_y, r.dx, r.len);
                 r.x = nx;
                 r.y = ny;
-                lv_obj_set_pos(r.streak, nx, ny);
+                const lv_area_t new_box = rain_drop_area(ox, oy, nx, ny, r.dx, r.len);
+                if (!wrapped) {
+                    const lv_area_t dirty{
+                        std::min(old_box.x1, new_box.x1),
+                        std::min(old_box.y1, new_box.y1),
+                        std::max(old_box.x2, new_box.x2),
+                        std::max(old_box.y2, new_box.y2),
+                    };
+                    invalidate_clipped(dirty);
+                } else {
+                    invalidate_clipped(old_box);
+                    invalidate_clipped(new_box);
+                }
             }
         }
     }

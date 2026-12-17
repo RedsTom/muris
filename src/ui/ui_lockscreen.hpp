@@ -41,6 +41,7 @@ private:
     void build_sun_layer();
     void build_cloud_layer();
     void build_rain_layer();
+    void draw_rain_layer(lv_event_t* e);
     void build_snow_layer();
     void rebuild_widget(app::AppState& state);
     void step_fx();
@@ -56,13 +57,15 @@ private:
     };
 
     struct RainDrop {
-        lv_obj_t* streak = nullptr;
         int16_t x = 0;
         int16_t y = 0;
+        int16_t len = 18;
+        int16_t dx = 4;      ///< horizontal tilt offset (p2.x = x - dx, p2.y = y + len)
+        lv_opa_t opa = 120;
         int32_t x_milli = 0; ///< milli-pixels
         int32_t y_milli = 0; ///< milli-pixels
         int16_t speed = 300; ///< px per second
-        int16_t drift = -20; ///< px per second
+        int16_t drift = -60; ///< px per second
     };
 
     struct Cloud {
@@ -76,7 +79,9 @@ private:
     };
 
     static constexpr std::size_t kSnowflakeCount = 36;
-    static constexpr std::size_t kRainDropCount = 48;
+    // Keep rain + cloud dirty rects below LV_INV_BUF_SIZE (32) so partial refresh
+    // never falls back to a full-screen 1280x800 redraw on the ESP32-P4.
+    static constexpr std::size_t kRainDropCount = 22;
     static constexpr std::size_t kCloudCount = 5;
     static constexpr std::size_t kSunRayCount = 8;
     static constexpr int16_t kSunCx = 690;
