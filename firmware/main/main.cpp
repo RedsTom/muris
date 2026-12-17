@@ -3,20 +3,25 @@
 #include <string>
 #include <vector>
 
+#include "driver/ledc.h"
 #include "esp_app_format.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
 #include "esp_ota_ops.h"
 #include "esp_spiffs.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
 
 #include "app/app_state.hpp"
+#include "app/i18n.hpp"
 #include "app/json_helpers.hpp"
 #include "ui/ui_dashboard.hpp"
+#include "ui/ui_reboot_overlay.hpp"
 
 #include "backlight_esp.hpp"
+#include "board_config.hpp"
 #include "display_bsp.hpp"
 #include "ha_client_esp.hpp"
 #include "ota_esp.hpp"
@@ -107,6 +112,21 @@ void peripheral_init_task(void* arg) {
     vTaskDelete(nullptr);
 }
 
+void shutdown_backlight_handler() {
+    ledc_set_duty(board::kBacklightSpeedMode, board::kBacklightChannel, 0);
+    ledc_update_duty(board::kBacklightSpeedMode, board::kBacklightChannel);
+}
+
+void reboot_timer_cb(lv_timer_t* timer) {
+    auto* ctx = static_cast<RuntimeContext*>(lv_timer_get_user_data(timer));
+    lv_timer_delete(timer);
+    if (ctx) {
+        ctx->backlight.set_awake(false);
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    esp_restart();
+}
+
 } // namespace
 
 extern "C" void app_main(void) {
@@ -119,12 +139,24 @@ extern "C" void app_main(void) {
 
     // Initialize backlight PWM at 0% so no garbage/white flash is shown during panel init
     ctx->backlight.init();
+    esp_register_shutdown_handler(shutdown_backlight_handler);
 
     // Initialize MIPI-DSI JD9365 panel & LVGL 9 (PPA hardware landscape rotation)
     if (!ctx->display_bsp.init_display()) {
         ESP_LOGE(kTag, "Fatal: display initialization failed");
         return;
     }
+
+    // Show pure black "Redémarrage..." spinner immediately while AppState & Dashboard load
+    lv_obj_t* boot_overlay = nullptr;
+    if (lvgl_port_lock(0)) {
+        boot_overlay = ui::show_reboot_overlay(i18n::kUpdateRestarting);
+        lv_refr_now(ctx->display_bsp.display());
+        lvgl_port_unlock();
+    }
+    const auto initial_settings = ctx->settings_store.load();
+    ctx->backlight.set_brightness(static_cast<uint8_t>(initial_settings.brightness));
+    ctx->backlight.set_awake(true);
 
     // Wire AppState (with SPIFFS device cache). AppState registers itself as the
     // Home Assistant client callback target in its constructor.
@@ -133,6 +165,22 @@ extern "C" void app_main(void) {
     ctx->app_state->set_settings_backup_path("/cache/settings_backup.json");
     ctx->app_state->set_firmware_version(fw::EspOtaPlatform::running_version());
     ctx->app_state->set_ota_platform(&ctx->ota_platform);
+    ctx->ota_platform.set_reboot_handler([ctx]() {
+        static bool rebooting = false;
+        if (rebooting) {
+            return;
+        }
+        rebooting = true;
+        ui::show_reboot_overlay(i18n::kUpdateRestarting);
+        lv_timer_t* t = lv_timer_create(reboot_timer_cb, 400, ctx);
+        if (t) {
+            lv_timer_set_repeat_count(t, 1);
+        } else {
+            ctx->backlight.set_awake(false);
+            vTaskDelay(pdMS_TO_TICKS(30));
+            esp_restart();
+        }
+    });
 #ifdef MURIS_OTA_MANIFEST_URL
     if (ctx->app_state->ota_manifest_url().empty() && MURIS_OTA_MANIFEST_URL[0] != 0) {
         ctx->app_state->set_ota_manifest_url(MURIS_OTA_MANIFEST_URL);
@@ -174,11 +222,17 @@ extern "C" void app_main(void) {
     // Poll Wi-Fi & HA queues on the LVGL thread (15ms period, zero extra lock contention)
     lv_timer_create(poll_timer_cb, 15, ctx);
 
+    // Remove boot splash overlay and render the live dashboard
+    if (boot_overlay) {
+        lv_obj_delete(boot_overlay);
+        boot_overlay = nullptr;
+    }
+
     // Force first frame layout & render before turning on backlight
     lv_refr_now(ctx->display_bsp.display());
     lvgl_port_unlock();
 
-    // Turn on backlight at saved brightness
+    // Sync backlight to final AppState brightness
     ctx->backlight.set_brightness(static_cast<uint8_t>(ctx->app_state->brightness()));
     ctx->backlight.set_awake(true);
 

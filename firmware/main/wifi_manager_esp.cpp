@@ -240,6 +240,12 @@ void EspWifiManager::control_task() {
 }
 
 void EspWifiManager::run_scan() {
+    const bool was_auto_reconnect = auto_reconnect_.load();
+    if (!connected_.load() && was_auto_reconnect) {
+        auto_reconnect_.store(false);
+        esp_wifi_disconnect();
+    }
+
     wifi_scan_config_t scan_cfg = {};
     scan_cfg.show_hidden = false;
     scan_cfg.scan_type = WIFI_SCAN_TYPE_ACTIVE;
@@ -250,6 +256,15 @@ void EspWifiManager::run_scan() {
         scan_in_progress_.store(false);
         ESP_LOGW(kTag, "esp_wifi_scan_start failed: %s", esp_err_to_name(err));
         push_scan(true, {}, i18n::kWifiScanFailed);
+    }
+
+    bool has_pending = false;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        has_pending = has_pending_connect_;
+    }
+    if (was_auto_reconnect && !connected_.load() && !has_pending) {
+        auto_reconnect_.store(true);
     }
 }
 

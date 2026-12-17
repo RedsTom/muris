@@ -3,6 +3,7 @@
 #include "app/ota_manager.hpp"
 
 #include <atomic>
+#include <functional>
 #include <mutex>
 #include <string>
 
@@ -21,6 +22,7 @@ public:
     bool install_ok() const override { return ok_.load(); }
     std::string install_error() const override;
     void reboot() override;
+    void set_reboot_handler(std::function<void()> handler) { reboot_handler_ = std::move(handler); }
 
     // Non-blocking manifest check (runs on a FreeRTOS task, polled by OtaManager::tick).
     bool supports_async_manifest_fetch() const override { return true; }
@@ -50,6 +52,7 @@ private:
     std::atomic<bool> running_{false};
     mutable std::mutex error_mutex_;
     std::string error_;
+    std::function<void()> reboot_handler_;
 };
 
 } // namespace fw

@@ -63,9 +63,15 @@ bool http_open_following_redirects(
                 error = "redirect failed";
                 return false;
             }
-            char redir_url[512] = {};
-            if (esp_http_client_get_url(client, redir_url, sizeof(redir_url)) != ESP_OK ||
-                !is_https_url(redir_url)) {
+            std::vector<char> redir_url(2048, '\0');
+            const esp_err_t url_err = esp_http_client_get_url(client, redir_url.data(), static_cast<int>(redir_url.size()));
+            if (url_err != ESP_OK) {
+                ESP_LOGW(kTag, "Redirect URL read failed: %s", esp_err_to_name(url_err));
+                error = "redirect url too long";
+                return false;
+            }
+            if (!is_https_url(redir_url.data())) {
+                ESP_LOGW(kTag, "Rejected non-HTTPS redirect: %s", redir_url.data());
                 error = "non-https redirect rejected";
                 return false;
             }
@@ -145,6 +151,10 @@ std::string EspOtaPlatform::install_error() const {
 }
 
 void EspOtaPlatform::reboot() {
+    if (reboot_handler_) {
+        reboot_handler_();
+        return;
+    }
     esp_restart();
 }
 

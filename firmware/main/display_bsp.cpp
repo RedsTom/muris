@@ -113,10 +113,8 @@ bool DisplayBsp::init_display() {
         return false;
     }
 
-    err = esp_lcd_dpi_panel_enable_dma2d(panel_);
-    if (err != ESP_OK) {
-        ESP_LOGW(kTag, "esp_lcd_dpi_panel_enable_dma2d failed: %s", esp_err_to_name(err));
-    }
+    // Keep CPU copy for DPI flush: concurrent async DPI DMA2D + PPA rotation + XIP-from-PSRAM
+    // triggers PSRAM/L2-cache access faults on ESP32-P4 under TLS/UI load.
 
     // Start esp_lvgl_port task pinned to Core 1 with generous stack for C++17 UI & PNG decoding
     lvgl_port_cfg_t lvgl_cfg = ESP_LVGL_PORT_INIT_CONFIG();
