@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../app/app_state.hpp"
+#include "ui_deferred.hpp"
 #include "lvgl.h"
 
 #include <array>
@@ -47,6 +48,7 @@ private:
     lv_obj_t* modal_ = nullptr;
     std::array<lv_obj_t*, 4> nav_switches_{};
     int active_sub_ = 0;
+    Deferred deferred_;
 };
 
 } // namespace ui

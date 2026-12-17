@@ -3,6 +3,7 @@
 #include "../app/app_state.hpp"
 #include <lvgl.h>
 
+#include <array>
 #include <string>
 #include <vector>
 
@@ -17,6 +18,13 @@ struct EnergyMeterRef {
     lv_chart_series_t* series = nullptr;
     lv_color_t accent{};
     bool hourly = false;
+
+    bool cache_valid = false;
+    bool last_loading = false;
+    bool last_available = false;
+    float last_value = 0.0f;
+    float last_daily_cost = 0.0f;
+    std::array<float, 24> last_hourly{};
 };
 
 /**

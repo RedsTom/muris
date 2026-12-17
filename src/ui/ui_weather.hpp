@@ -43,6 +43,7 @@ private:
 
     lv_obj_t* root_ = nullptr;
     std::string rendered_sig_;
+    lv_obj_t* hero_icon_ = nullptr;
     lv_obj_t* cond_lbl_ = nullptr;
     lv_obj_t* temp_lbl_ = nullptr;
     lv_obj_t* mm_lbl_ = nullptr;

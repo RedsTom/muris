@@ -296,7 +296,10 @@ public:
         } else {
             std::snprintf(buf, sizeof(buf), i18n::kVacStateFmt, st.c_str());
         }
-        lv_label_set_text(status_lbl_, buf);
+        if (last_status_text_ != buf) {
+            lv_label_set_text(status_lbl_, buf);
+            last_status_text_ = buf;
+        }
     }
 
 private:
@@ -305,6 +308,7 @@ private:
     std::function<void()> on_close_;
     std::vector<std::string> selected_rooms_; ///< selected area_ids (stable identifiers)
     lv_obj_t* status_lbl_ = nullptr;
+    std::string last_status_text_;
 };
 
 } // namespace

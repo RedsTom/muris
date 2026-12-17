@@ -134,7 +134,6 @@ void LockScreenView::build_sun_layer() {
     lv_obj_remove_flag(sun_layer_, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
     lv_obj_add_flag(sun_layer_, LV_OBJ_FLAG_HIDDEN);
 
-    const lv_color_t warm = lv_color_hex(0xFFE27A);
     sun_disc_ = lv_obj_create(sun_layer_);
     lv_obj_set_size(sun_disc_, 48, 48);
     lv_obj_set_pos(sun_disc_, kSunCx - 24, kSunCy - 24);
@@ -144,16 +143,39 @@ void LockScreenView::build_sun_layer() {
     lv_obj_set_style_border_width(sun_disc_, 0, 0);
     lv_obj_remove_flag(sun_disc_, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
 
-    for (auto& ray : sun_rays_) {
-        ray = lv_obj_create(sun_layer_);
-        lv_obj_set_size(ray, 5, 18);
-        lv_obj_set_style_radius(ray, 3, 0);
-        lv_obj_set_style_bg_color(ray, warm, 0);
-        lv_obj_set_style_bg_opa(ray, 220, 0);
-        lv_obj_set_style_border_width(ray, 0, 0);
-        lv_obj_remove_flag(ray, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
-        lv_obj_set_style_transform_pivot_x(ray, 2, 0);
-        lv_obj_set_style_transform_pivot_y(ray, 9, 0);
+    lv_obj_add_event_cb(sun_layer_, [](lv_event_t* e) {
+        static_cast<LockScreenView*>(lv_event_get_user_data(e))->draw_sun_layer(e);
+    }, LV_EVENT_DRAW_MAIN, this);
+}
+
+void LockScreenView::draw_sun_layer(lv_event_t* e) {
+    if (!sun_active_) return;
+    lv_layer_t* layer = lv_event_get_layer(e);
+    if (!layer) return;
+
+    lv_area_t coords;
+    lv_obj_get_coords(sun_layer_, &coords);
+    const double ox = static_cast<double>(coords.x1 + kSunCx);
+    const double oy = static_cast<double>(coords.y1 + kSunCy);
+
+    lv_draw_line_dsc_t dsc;
+    lv_draw_line_dsc_init(&dsc);
+    dsc.color = lv_color_hex(0xFFE27A);
+    dsc.opa = 220;
+    dsc.width = 5;
+    dsc.round_start = 1;
+    dsc.round_end = 1;
+
+    const double base_ang = sun_angle_ / 10.0 * 3.14159265358979323846 / 180.0;
+    for (std::size_t i = 0; i < kSunRayCount; ++i) {
+        const double a = base_ang + static_cast<double>(i) * (3.14159265358979323846 / 4.0);
+        const double s = std::sin(a);
+        const double c = std::cos(a);
+        dsc.p1.x = static_cast<lv_value_precise_t>(ox + s * 37.0);
+        dsc.p1.y = static_cast<lv_value_precise_t>(oy - c * 37.0);
+        dsc.p2.x = static_cast<lv_value_precise_t>(ox + s * 55.0);
+        dsc.p2.y = static_cast<lv_value_precise_t>(oy - c * 55.0);
+        lv_draw_line(layer, &dsc);
     }
 }
 
@@ -281,20 +303,48 @@ void LockScreenView::build_snow_layer() {
     };
 
     for (auto& sf : snowflakes_) {
-        const int16_t size = static_cast<int16_t>(4 + (next_rand() % 7));
+        sf.size = static_cast<int16_t>(4 + (next_rand() % 7));
         sf.x = static_cast<int16_t>(next_rand() % (theme::kScreenWidth - 16));
         sf.y = static_cast<int16_t>(next_rand() % (kSnowResetY - 5));
         sf.y_milli = static_cast<int32_t>(sf.y) * 1000;
-        sf.speed = static_cast<int16_t>((1 + (size / 3)) * 20);
+        sf.speed = static_cast<int16_t>((1 + (sf.size / 3)) * 20);
+        sf.opa = static_cast<lv_opa_t>(110 + (next_rand() % 130));
+    }
 
-        sf.dot = lv_obj_create(snow_layer_);
-        lv_obj_set_size(sf.dot, size, size);
-        lv_obj_set_pos(sf.dot, sf.x, sf.y);
-        lv_obj_set_style_radius(sf.dot, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(sf.dot, theme::col_on_sky(), 0);
-        lv_obj_set_style_bg_opa(sf.dot, static_cast<lv_opa_t>(110 + (next_rand() % 130)), 0);
-        lv_obj_set_style_border_width(sf.dot, 0, 0);
-        lv_obj_remove_flag(sf.dot, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+    lv_obj_add_event_cb(snow_layer_, [](lv_event_t* e) {
+        static_cast<LockScreenView*>(lv_event_get_user_data(e))->draw_snow_layer(e);
+    }, LV_EVENT_DRAW_MAIN, this);
+}
+
+void LockScreenView::draw_snow_layer(lv_event_t* e) {
+    if (!snow_active_) return;
+    lv_layer_t* layer = lv_event_get_layer(e);
+    if (!layer) return;
+
+    lv_area_t coords;
+    lv_obj_get_coords(snow_layer_, &coords);
+    const int16_t ox = static_cast<int16_t>(coords.x1);
+    const int16_t oy = static_cast<int16_t>(coords.y1);
+    const lv_area_t& clip = layer->_clip_area;
+
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.bg_color = theme::col_on_sky();
+    dsc.radius = LV_RADIUS_CIRCLE;
+    dsc.border_width = 0;
+
+    for (const auto& sf : snowflakes_) {
+        const lv_area_t box{
+            static_cast<int32_t>(ox + sf.x),
+            static_cast<int32_t>(oy + sf.y),
+            static_cast<int32_t>(ox + sf.x + sf.size - 1),
+            static_cast<int32_t>(oy + sf.y + sf.size - 1),
+        };
+        if (box.x2 < clip.x1 || box.x1 > clip.x2 || box.y2 < clip.y1 || box.y1 > clip.y2) {
+            continue;
+        }
+        dsc.bg_opa = sf.opa;
+        lv_draw_rect(layer, &dsc, &box);
     }
 }
 
@@ -311,15 +361,53 @@ void LockScreenView::step_fx() {
     if (dt > 80) dt = 80; // clamp after a sleep/resume or a long stall
     const int32_t dt_milli = static_cast<int32_t>(dt);
 
-    if (snow_active_) {
+    if (snow_active_ && snow_layer_) {
+        lv_area_t layer_coords;
+        lv_obj_get_coords(snow_layer_, &layer_coords);
+        const int16_t ox = static_cast<int16_t>(layer_coords.x1);
+        const int16_t oy = static_cast<int16_t>(layer_coords.y1);
+
+        // Batch dirty rects into at most 4 vertical strips so we stay well below LV_INV_BUF_SIZE (32).
+        static constexpr int kStripCount = 4;
+        static constexpr int32_t kStripW = theme::kScreenWidth / kStripCount;
+        std::array<bool, kStripCount> strip_dirty{};
+        std::array<lv_area_t, kStripCount> strip_box{};
+
         for (auto& sf : snowflakes_) {
-            if (!sf.dot) continue;
+            const int16_t old_y = sf.y;
             sf.y_milli += static_cast<int32_t>(sf.speed) * dt_milli;
             if (sf.y_milli > static_cast<int32_t>(kSnowResetY) * 1000) sf.y_milli = -10000;
             const int16_t ny = static_cast<int16_t>(sf.y_milli / 1000);
-            if (ny != sf.y) {
-                sf.y = ny;
-                lv_obj_set_y(sf.dot, ny);
+            if (ny == old_y) continue;
+            sf.y = ny;
+
+            const int idx = std::clamp<int>(sf.x / kStripW, 0, kStripCount - 1);
+            const lv_area_t box{
+                static_cast<int32_t>(ox + sf.x),
+                static_cast<int32_t>(oy + std::min(old_y, ny)),
+                static_cast<int32_t>(ox + sf.x + sf.size - 1),
+                static_cast<int32_t>(oy + std::max(old_y, ny) + sf.size - 1),
+            };
+            if (!strip_dirty[idx]) {
+                strip_dirty[idx] = true;
+                strip_box[idx] = box;
+            } else {
+                strip_box[idx].x1 = std::min(strip_box[idx].x1, box.x1);
+                strip_box[idx].y1 = std::min(strip_box[idx].y1, box.y1);
+                strip_box[idx].x2 = std::max(strip_box[idx].x2, box.x2);
+                strip_box[idx].y2 = std::max(strip_box[idx].y2, box.y2);
+            }
+        }
+        for (int i = 0; i < kStripCount; ++i) {
+            if (!strip_dirty[i]) continue;
+            const lv_area_t clipped{
+                std::max(strip_box[i].x1, layer_coords.x1),
+                std::max(strip_box[i].y1, layer_coords.y1),
+                std::min(strip_box[i].x2, layer_coords.x2),
+                std::min(strip_box[i].y2, layer_coords.y2),
+            };
+            if (clipped.x1 <= clipped.x2 && clipped.y1 <= clipped.y2) {
+                lv_obj_invalidate_area(snow_layer_, &clipped);
             }
         }
     }
@@ -394,28 +482,34 @@ void LockScreenView::step_fx() {
         }
     }
 
-    if (sun_active_) {
+    if (sun_active_ && sun_layer_) {
         sun_angle_acc_ += 80 * dt_milli; // 8 deg/s, in tenths of a degree
-        sun_angle_ = static_cast<int>((sun_angle_acc_ / 1000) % 3600);
-        const double ang = sun_angle_ / 10.0 * 3.14159265358979323846 / 180.0;
-        for (std::size_t i = 0; i < kSunRayCount; ++i) {
-            lv_obj_t* ray = sun_rays_[i];
-            if (!ray) continue;
-            const double a = ang + static_cast<double>(i) * (3.14159265358979323846 / 4.0);
-            const int16_t cx = static_cast<int16_t>(kSunCx + std::lround(std::sin(a) * 46.0));
-            const int16_t cy = static_cast<int16_t>(kSunCy - std::lround(std::cos(a) * 46.0));
-            const int16_t deg10 = static_cast<int16_t>((sun_angle_ + static_cast<int>(i) * 450) % 3600);
-            if (!sun_ray_init_[i] || cx != sun_ray_x_[i] || cy != sun_ray_y_[i]) {
-                lv_obj_set_pos(ray, cx - 2, cy - 9);
-                sun_ray_x_[i] = cx;
-                sun_ray_y_[i] = cy;
-            }
-            if (!sun_ray_init_[i] || deg10 != sun_ray_ang_[i]) {
-                lv_obj_set_style_transform_angle(ray, deg10, 0);
-                sun_ray_ang_[i] = deg10;
-            }
-            sun_ray_init_[i] = true;
+        const int new_angle = static_cast<int>((sun_angle_acc_ / 1000) % 3600);
+        if (new_angle != sun_angle_) {
+            sun_angle_ = new_angle;
+            lv_area_t coords;
+            lv_obj_get_coords(sun_layer_, &coords);
+            const lv_area_t box{
+                coords.x1 + kSunCx - 62,
+                coords.y1 + kSunCy - 62,
+                coords.x1 + kSunCx + 62,
+                coords.y1 + kSunCy + 62,
+            };
+            lv_obj_invalidate_area(sun_layer_, &box);
         }
+    }
+}
+
+void LockScreenView::set_fx_paused(bool paused) {
+    if (fx_paused_ == paused) return;
+    fx_paused_ = paused;
+    if (!fx_timer_) return;
+    if (paused) {
+        lv_timer_pause(fx_timer_);
+        last_fx_ms_ = 0;
+    } else if (sun_active_ || clouds_active_ || rain_active_ || snow_active_) {
+        last_fx_ms_ = 0;
+        lv_timer_resume(fx_timer_);
     }
 }
 
@@ -433,7 +527,7 @@ void LockScreenView::update_fx_state(bool sun, bool clouds, bool rain, bool snow
     toggle(snow_layer_, snow_active_, snow);
     if (!fx_timer_) return;
     const bool animating = sun_active_ || clouds_active_ || rain_active_ || snow_active_;
-    if (animating) {
+    if (animating && !fx_paused_) {
         if (!was_animating) last_fx_ms_ = 0;
         lv_timer_resume(fx_timer_);
     } else {
@@ -689,8 +783,8 @@ void LockScreenView::rebuild_widget(app::AppState& state) {
         lv_obj_set_style_text_align(range, LV_TEXT_ALIGN_RIGHT, 0);
         lv_obj_t* img = lv_image_create(row);
         lv_image_set_src(img, theme::weather_image_for(w.condition));
-        lv_obj_set_size(img, 140, 140);
-        lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH);
+        lv_obj_set_size(img, 128, 128);
+        lv_image_set_inner_align(img, LV_IMAGE_ALIGN_CENTER);
     } else if (type == "alerts") {
         const auto a = state.alerts_summary();
         if (a.total() == 0) {

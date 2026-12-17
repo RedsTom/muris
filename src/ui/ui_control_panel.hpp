@@ -74,6 +74,7 @@ private:
     std::vector<VacuumCardView> vacuum_views_;
     std::vector<ActionCardView> action_views_;
     lv_obj_t* lbl_loading_status_ = nullptr;
+    std::string last_loading_status_;
     Deferred refresh_deferred_;
     bool pending_rooms_ = false;
     bool pending_pills_ = false;

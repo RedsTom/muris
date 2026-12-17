@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <ctime>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace ui {
@@ -135,9 +137,6 @@ void TemperaturesView::rebuild_grid() {
     lv_obj_clean(layout_.grid);
     climate_views_.clear();
     sensor_views_.clear();
-    sensor_index_.clear();
-    for (const auto& s : state_.temp_sensors())     sensor_index_[s.entity_id] = &s;
-    for (const auto& h : state_.humidity_sensors()) sensor_index_[h.entity_id] = &h;
 
     const auto matches = [&](const std::string& entity_id, const std::string& area_id) {
         if (state_.is_entity_hidden(entity_id)) return false;
@@ -206,21 +205,35 @@ void TemperaturesView::rebuild_grid() {
     for (const auto& p : pills_) {
         theme::style_filter_pill(p.btn, p.filter == active_type_);
     }
+
+    if (state_.conn_state() == ha::HaConnState::Connected && !sensor_views_.empty()) {
+        std::vector<std::string> ids;
+        ids.reserve(sensor_views_.size());
+        for (const auto& v : sensor_views_) ids.push_back(v.entity_id);
+        state_.request_sensor_histories(ids);
+    }
 }
 
 void TemperaturesView::sync_values() {
     for (const auto& v : climate_views_) {
         if (const auto* c = state_.find_climate(v.entity_id)) v.sync(*c);
     }
-    std::vector<std::string> ids;
-    ids.reserve(sensor_views_.size());
-    for (const auto& v : sensor_views_) {
-        auto it = sensor_index_.find(v.entity_id);
-        if (it != sensor_index_.end() && it->second) v.sync(*it->second);
-        ids.push_back(v.entity_id);
-        sync_sensor_sparkline(const_cast<TempSensorCardView&>(v), state_.history_for(v.entity_id));
+    const bool connected = (state_.conn_state() == ha::HaConnState::Connected);
+    const int64_t now = connected ? static_cast<int64_t>(std::time(nullptr)) : 0;
+    std::vector<std::string> stale_ids;
+    for (auto& v : sensor_views_) {
+        if (const auto* s = state_.find_temp_or_humidity_sensor(v.entity_id)) {
+            v.sync(*s);
+        }
+        const auto* hist = state_.history_for(v.entity_id);
+        sync_sensor_sparkline(v, hist);
+        if (connected && (!hist || (!hist->loading && (hist->fetched_at == 0 || (now - hist->fetched_at) >= 600)))) {
+            stale_ids.push_back(v.entity_id);
+        }
     }
-    state_.request_sensor_histories(ids);
+    if (!stale_ids.empty()) {
+        state_.request_sensor_histories(stale_ids);
+    }
 }
 
 void TemperaturesView::defer_refresh(bool rooms, bool pills, bool grid) {
@@ -236,8 +249,10 @@ void TemperaturesView::defer_refresh(bool rooms, bool pills, bool grid) {
 }
 
 void TemperaturesView::select_room(const std::string& area_id) {
+    if (active_area_id_ == area_id) return;
     active_area_id_ = area_id;
-    defer_refresh(true, true, true);
+    highlight_room_nav(room_nav_items_, active_area_id_);
+    defer_refresh(false, false, true);
 }
 
 void TemperaturesView::select_type(TempsTypeFilter filter) {

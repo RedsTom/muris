@@ -33,33 +33,7 @@ struct TimeoutCtx {
     std::size_t idx;
 };
 
-const char* widget_type_label(const std::string& type) {
-    if (type == "clock") return i18n::kWidgetClock;
-    if (type == "weather") return i18n::kWidgetWeather;
-    if (type == "scenes") return i18n::kWidgetScenes;
-    if (type == "lights") return i18n::kWidgetLights;
-    if (type == "sensors") return i18n::kWidgetSensors;
-    if (type == "energy") return i18n::kWidgetEnergy;
-    if (type == "alerts") return i18n::kWidgetAlerts;
-    return type.c_str();
-}
-
 struct ThemeCtx { SettingsDisplayTab* tab; bool light; };
-struct NavSwitchCtx { SettingsDisplayTab* tab; uint32_t bit; };
-struct WidgetActionCtx { SettingsDisplayTab* tab; std::size_t idx; int action; };
-struct TypeCtx { SettingsDisplayTab* tab; std::string type; };
-struct EntityCtx { SettingsDisplayTab* tab; std::string type; std::string entity_id; };
-
-const char* nav_label_for_bit(uint32_t bit) {
-    switch (bit) {
-        case 1: return i18n::kNavControlPanel;
-        case 2: return i18n::kNavTemperatures;
-        case 3: return i18n::kNavWeather;
-        case 4: return i18n::kNavEnergy;
-        case 5: return i18n::kNavSettings;
-        default: return "";
-    }
-}
 
 } // namespace
 

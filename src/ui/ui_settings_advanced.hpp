@@ -4,6 +4,7 @@
 #include "lvgl.h"
 
 #include <functional>
+#include <string>
 
 namespace ui {
 
@@ -41,6 +42,12 @@ private:
     lv_obj_t* backup_overlay_ = nullptr;
     lv_obj_t* backup_msg_ = nullptr;
     bool backup_confirm_import_ = false;
+
+    bool ota_cache_valid_ = false;
+    app::OtaState last_ota_state_ = app::OtaState::Idle;
+    std::string last_ota_text_;
+    lv_color_t last_ota_col_{};
+    bool last_show_install_ = false;
 };
 
 } // namespace ui

@@ -60,31 +60,48 @@ public:
         if (current_lbl_) {
             char buf[48];
             std::snprintf(buf, sizeof(buf), i18n::kCurrentTempUnitFmt, cl->current_temp, "°C");
-            lv_label_set_text(current_lbl_, buf);
+            if (last_current_text_ != buf) {
+                lv_label_set_text(current_lbl_, buf);
+                last_current_text_ = buf;
+            }
         }
         if (slider_ && target_lbl_ && !dragging_) {
-            lv_slider_set_value(slider_, static_cast<int>(std::round(cl->target_temp * 2.0f)), LV_ANIM_OFF);
+            const int target_half = static_cast<int>(std::round(cl->target_temp * 2.0f));
             char buf[24];
             std::snprintf(buf, sizeof(buf), "%.1f°C", cl->target_temp);
-            lv_label_set_text(target_lbl_, buf);
+            if (target_half != last_target_half_) {
+                lv_slider_set_value(slider_, target_half, LV_ANIM_OFF);
+                last_target_half_ = target_half;
+            }
+            if (last_target_text_ != buf) {
+                lv_label_set_text(target_lbl_, buf);
+                last_target_text_ = buf;
+            }
         }
-        for (const auto& b : hvac_btns_) {
-            const bool active = (b.key == cl->hvac_mode);
-            const bool is_heat = (b.key == "heat");
-            const bool is_cool = (b.key == "cool");
-            lv_color_t bg = active ? (is_heat ? theme::col_amber_dark() : theme::col_btn_active()) : theme::col_btn();
-            lv_color_t bd = active ? (is_heat ? theme::col_amber() : (is_cool ? theme::col_primary() : theme::col_text_muted())) : theme::col_border();
-            lv_color_t fg = active ? (is_heat ? theme::col_amber() : (is_cool ? theme::col_primary() : theme::col_text())) : theme::col_text_muted();
-            lv_obj_set_style_bg_color(b.btn, bg, 0);
-            lv_obj_set_style_border_color(b.btn, bd, 0);
-            if (b.lbl) lv_obj_set_style_text_color(b.lbl, fg, 0);
+        if (!last_modes_init_ || last_hvac_mode_ != cl->hvac_mode) {
+            for (const auto& b : hvac_btns_) {
+                const bool active = (b.key == cl->hvac_mode);
+                const bool is_heat = (b.key == "heat");
+                const bool is_cool = (b.key == "cool");
+                lv_color_t bg = active ? (is_heat ? theme::col_amber_dark() : theme::col_btn_active()) : theme::col_btn();
+                lv_color_t bd = active ? (is_heat ? theme::col_amber() : (is_cool ? theme::col_primary() : theme::col_text_muted())) : theme::col_border();
+                lv_color_t fg = active ? (is_heat ? theme::col_amber() : (is_cool ? theme::col_primary() : theme::col_text())) : theme::col_text_muted();
+                lv_obj_set_style_bg_color(b.btn, bg, 0);
+                lv_obj_set_style_border_color(b.btn, bd, 0);
+                if (b.lbl) lv_obj_set_style_text_color(b.lbl, fg, 0);
+            }
+            last_hvac_mode_ = cl->hvac_mode;
         }
-        for (const auto& b : preset_btns_) {
-            const bool active = (b.key == cl->preset_mode);
-            lv_obj_set_style_bg_color(b.btn, active ? theme::col_btn_active() : theme::col_btn(), 0);
-            lv_obj_set_style_border_color(b.btn, active ? theme::col_primary() : theme::col_border(), 0);
-            if (b.lbl) lv_obj_set_style_text_color(b.lbl, active ? theme::col_primary() : theme::col_text_muted(), 0);
+        if (!last_modes_init_ || last_preset_mode_ != cl->preset_mode) {
+            for (const auto& b : preset_btns_) {
+                const bool active = (b.key == cl->preset_mode);
+                lv_obj_set_style_bg_color(b.btn, active ? theme::col_btn_active() : theme::col_btn(), 0);
+                lv_obj_set_style_border_color(b.btn, active ? theme::col_primary() : theme::col_border(), 0);
+                if (b.lbl) lv_obj_set_style_text_color(b.lbl, active ? theme::col_primary() : theme::col_text_muted(), 0);
+            }
+            last_preset_mode_ = cl->preset_mode;
         }
+        last_modes_init_ = true;
     }
 
 private:
@@ -149,6 +166,12 @@ private:
     std::vector<ModeBtn> hvac_btns_;
     std::vector<ModeBtn> preset_btns_;
     bool dragging_ = false;
+    std::string last_current_text_;
+    std::string last_target_text_;
+    int last_target_half_ = -9999;
+    std::string last_hvac_mode_;
+    std::string last_preset_mode_;
+    bool last_modes_init_ = false;
 };
 
 } // namespace

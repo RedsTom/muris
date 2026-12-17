@@ -16,6 +16,14 @@ struct LightCardView {
     lv_obj_t* icon_lbl = nullptr;
     lv_obj_t* state_lbl = nullptr;
 
+    struct Cache {
+        bool valid = false;
+        bool is_on = false;
+        bool supports_brightness = false;
+        int brightness_pct = 0;
+    };
+    mutable Cache cache_{};
+
     /** @brief Synchronize card colors, brightness, and on/off label with entity state. */
     void sync(const app::LightEntity& entity) const;
 };
@@ -25,6 +33,12 @@ struct CoverCardView {
     std::string entity_id;
     lv_obj_t* pos_lbl = nullptr;
     lv_obj_t* shutter_fill = nullptr;
+
+    struct Cache {
+        bool valid = false;
+        int position = -1;
+    };
+    mutable Cache cache_{};
 
     /** @brief Synchronize cover status label and visual shutter descent. */
     void sync(const app::CoverEntity& entity) const;
@@ -39,6 +53,14 @@ struct ThermostatCardView {
     lv_obj_t* mode_btn = nullptr;
     lv_obj_t* mode_lbl = nullptr;
 
+    struct Cache {
+        bool valid = false;
+        float current_temp = 0.0f;
+        float target_temp = 0.0f;
+        std::string hvac_mode;
+    };
+    mutable Cache cache_{};
+
     /** @brief Synchronize temperatures, HVAC mode pill, and accent colors. */
     void sync(const app::ClimateEntity& entity) const;
 };
@@ -47,6 +69,12 @@ struct ThermostatCardView {
 struct AlarmCardView {
     std::string entity_id;
     lv_obj_t* status_lbl = nullptr;
+
+    struct Cache {
+        bool valid = false;
+        std::string state;
+    };
+    mutable Cache cache_{};
 
     /** @brief Synchronize alarm status text and semantic color from entity state. */
     void sync(const app::AlarmEntity& entity) const;
@@ -58,6 +86,24 @@ struct TempSensorCardView {
     lv_obj_t* value_lbl = nullptr;
     lv_obj_t* chart = nullptr;
 
+    struct Cache {
+        bool valid = false;
+        float value = 0.0f;
+        std::string unit;
+    };
+    mutable Cache cache_{};
+
+    struct SparklineCache {
+        bool valid = false;
+        bool visible = false;
+        std::size_t point_count = 0;
+        int64_t first_timestamp = 0;
+        float first_value = 0.0f;
+        int64_t last_timestamp = 0;
+        float last_value = 0.0f;
+    };
+    SparklineCache sparkline_cache{};
+
     /** @brief Synchronize sensor numeric value and unit label. */
     void sync(const app::TempSensorEntity& entity) const;
 };
@@ -67,6 +113,14 @@ struct ActionCardView {
     std::string entity_id;
     lv_obj_t* status_lbl = nullptr;
 
+    struct Cache {
+        bool valid = false;
+        bool available = false;
+        bool running = false;
+        bool is_script = false;
+    };
+    mutable Cache cache_{};
+
     /** @brief Synchronize running/available status. */
     void sync(const app::ActionEntity& entity) const;
 };
@@ -75,6 +129,13 @@ struct ActionCardView {
 struct VacuumCardView {
     std::string entity_id;
     lv_obj_t* status_lbl = nullptr;
+
+    struct Cache {
+        bool valid = false;
+        std::string state;
+        int battery_level = -1;
+    };
+    mutable Cache cache_{};
 
     /** @brief Synchronize vacuum status, battery percentage, and accent color. */
     void sync(const app::VacuumEntity& entity) const;
@@ -86,6 +147,12 @@ struct LockCardView {
     lv_obj_t* icon_lbl = nullptr;
     lv_obj_t* status_lbl = nullptr;
 
+    struct Cache {
+        bool valid = false;
+        std::string state;
+    };
+    mutable Cache cache_{};
+
     /** @brief Synchronize lock icon, state label, and semantic color. */
     void sync(const app::LockEntity& entity) const;
 };
@@ -96,6 +163,13 @@ struct BinarySensorCardView {
     lv_obj_t* card = nullptr;
     lv_obj_t* icon_lbl = nullptr;
     lv_obj_t* state_lbl = nullptr;
+
+    struct Cache {
+        bool valid = false;
+        std::string device_class;
+        bool is_on = false;
+    };
+    mutable Cache cache_{};
 
     /** @brief Synchronize open/alert state, border accent, and icon color. */
     void sync(const app::BinarySensorEntity& entity) const;

@@ -250,6 +250,8 @@ void SettingsGeneralTab::open_ha_config_modal() {
 }
 
 void SettingsGeneralTab::sync(const app::AppState& state) {
+    if (!root_ || !lv_obj_is_visible(root_)) return;
+
     const bool loading = state.is_loading_devices();
     const std::size_t total_devices =
         state.lights().size() + state.covers().size() + state.locks().size() +
@@ -260,23 +262,18 @@ void SettingsGeneralTab::sync(const app::AppState& state) {
     const char* badge_text = i18n::kStatusBadgeOffline;
     std::string detail_str = i18n::kDisconnectedHome;
     std::string sub_str;
+    int progress = -1;
 
     if (loading) {
         const auto ls = state.loading_status();
         badge_col = theme::col_amber();
         badge_text = i18n::kStatusBadgeSyncing;
         detail_str = ls.label;
+        progress = ls.percent;
         if (total_devices > 0) {
             sub_str = i18n::kStatusCacheHint;
         }
-        if (bar_ha_progress_) {
-            lv_obj_remove_flag(bar_ha_progress_, LV_OBJ_FLAG_HIDDEN);
-            lv_bar_set_value(bar_ha_progress_, ls.percent, LV_ANIM_OFF);
-        }
     } else {
-        if (bar_ha_progress_) {
-            lv_obj_add_flag(bar_ha_progress_, LV_OBJ_FLAG_HIDDEN);
-        }
         if (state.conn_state() == ha::HaConnState::Connected) {
             badge_col = theme::col_green();
             badge_text = i18n::kStatusBadgeConnected;
@@ -292,67 +289,95 @@ void SettingsGeneralTab::sync(const app::AppState& state) {
         }
     }
 
-    if (badge_dot_) lv_obj_set_style_bg_color(badge_dot_, badge_col, 0);
-    if (badge_lbl_) {
-        lv_label_set_text(badge_lbl_, badge_text);
-        lv_obj_set_style_text_color(badge_lbl_, badge_col, 0);
+    auto& c = sync_cache_;
+    const bool valid = c.valid;
+
+    if (bar_ha_progress_) {
+        if (!valid || c.loading != loading) {
+            if (loading) lv_obj_remove_flag(bar_ha_progress_, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_add_flag(bar_ha_progress_, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (loading && (!valid || c.progress != progress)) {
+            lv_bar_set_value(bar_ha_progress_, progress, LV_ANIM_OFF);
+        }
     }
-    if (badge_box_) {
-        lv_obj_set_style_border_color(badge_box_, badge_col, 0);
+    c.loading = loading;
+    c.progress = progress;
+
+    const bool col_changed = !valid || !lv_color_eq(c.badge_col, badge_col);
+    if (col_changed) {
+        if (badge_dot_) lv_obj_set_style_bg_color(badge_dot_, badge_col, 0);
+        if (badge_lbl_) lv_obj_set_style_text_color(badge_lbl_, badge_col, 0);
+        if (badge_box_) lv_obj_set_style_border_color(badge_box_, badge_col, 0);
+        c.badge_col = badge_col;
     }
-    if (lbl_ha_detail_) {
-        lv_label_set_text(lbl_ha_detail_, detail_str.c_str());
-    }
+
+    auto sync_lbl = [valid](lv_obj_t* lbl, std::string& cached, const std::string& next) {
+        if (!lbl) return;
+        if (!valid || cached != next) {
+            cached = next;
+            lv_label_set_text(lbl, cached.c_str());
+        }
+    };
+
+    sync_lbl(badge_lbl_, c.badge_text, badge_text);
+    sync_lbl(lbl_ha_detail_, c.detail, detail_str);
+
     if (lbl_ha_sub_) {
-        if (sub_str.empty()) {
-            lv_obj_add_flag(lbl_ha_sub_, LV_OBJ_FLAG_HIDDEN);
-        } else {
-            lv_obj_remove_flag(lbl_ha_sub_, LV_OBJ_FLAG_HIDDEN);
+        const bool was_empty = c.sub.empty();
+        const bool is_empty = sub_str.empty();
+        if (!valid || was_empty != is_empty) {
+            if (is_empty) lv_obj_add_flag(lbl_ha_sub_, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_remove_flag(lbl_ha_sub_, LV_OBJ_FLAG_HIDDEN);
+        }
+        if (!is_empty && (!valid || c.sub != sub_str)) {
             lv_label_set_text(lbl_ha_sub_, sub_str.c_str());
         }
+        c.sub = std::move(sub_str);
     }
 
     char buf[32];
     if (val_areas_) {
         std::snprintf(buf, sizeof(buf), "%zu", state.areas().size());
-        lv_label_set_text(val_areas_, buf);
+        sync_lbl(val_areas_, c.areas, buf);
     }
     if (val_devices_) {
         std::snprintf(buf, sizeof(buf), "%zu", total_devices);
-        lv_label_set_text(val_devices_, buf);
+        sync_lbl(val_devices_, c.devices, buf);
     }
     if (val_lights_) {
         std::snprintf(buf, sizeof(buf), "%d / %zu", state.active_light_count(), state.lights().size());
-        lv_label_set_text(val_lights_, buf);
+        sync_lbl(val_lights_, c.lights, buf);
     }
     if (val_indoor_temp_) {
         if (const auto t = state.resolve_indoor_temp(); t.has_value()) {
             const std::string unit = indoor_temp_unit(state);
             std::snprintf(buf, sizeof(buf), i18n::kSensorValueUnitFmt, static_cast<double>(*t), unit.c_str());
-            lv_label_set_text(val_indoor_temp_, buf);
+            sync_lbl(val_indoor_temp_, c.indoor_temp, buf);
         } else {
-            lv_label_set_text(val_indoor_temp_, i18n::kNoData);
+            sync_lbl(val_indoor_temp_, c.indoor_temp, i18n::kNoData);
         }
     }
     if (val_covers_) {
         std::snprintf(buf, sizeof(buf), "%zu", state.covers().size());
-        lv_label_set_text(val_covers_, buf);
+        sync_lbl(val_covers_, c.covers, buf);
     }
     if (val_climates_) {
         std::snprintf(buf, sizeof(buf), "%zu", state.climates().size());
-        lv_label_set_text(val_climates_, buf);
+        sync_lbl(val_climates_, c.climates, buf);
     }
     if (val_sensors_) {
         const std::size_t sensors_cnt =
             state.binary_sensors().size() + state.temp_sensors().size() + state.humidity_sensors().size();
         std::snprintf(buf, sizeof(buf), "%zu", sensors_cnt);
-        lv_label_set_text(val_sensors_, buf);
+        sync_lbl(val_sensors_, c.sensors, buf);
     }
     if (val_security_) {
         const std::size_t sec_cnt = state.locks().size() + state.alarms().size() + state.vacuums().size();
         std::snprintf(buf, sizeof(buf), "%zu", sec_cnt);
-        lv_label_set_text(val_security_, buf);
+        sync_lbl(val_security_, c.security, buf);
     }
+    c.valid = true;
 }
 
 } // namespace ui

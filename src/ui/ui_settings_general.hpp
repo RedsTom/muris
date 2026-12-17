@@ -3,6 +3,8 @@
 #include "../app/app_state.hpp"
 #include "lvgl.h"
 
+#include <string>
+
 namespace ui {
 
 /**
@@ -50,6 +52,25 @@ private:
     lv_obj_t* ha_cfg_ta_token_ = nullptr;
     lv_obj_t* ha_cfg_ta_weather_ = nullptr;
     lv_obj_t* ha_cfg_kb_ = nullptr;
+
+    struct SyncCache {
+        bool valid = false;
+        bool loading = false;
+        int progress = -1;
+        lv_color_t badge_col{};
+        std::string badge_text;
+        std::string detail;
+        std::string sub;
+        std::string areas;
+        std::string devices;
+        std::string lights;
+        std::string indoor_temp;
+        std::string covers;
+        std::string climates;
+        std::string sensors;
+        std::string security;
+    };
+    SyncCache sync_cache_{};
 };
 
 } // namespace ui

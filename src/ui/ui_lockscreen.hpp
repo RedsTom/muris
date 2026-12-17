@@ -36,22 +36,28 @@ public:
     /** @brief Refresh clock, date, sky, mountains, weather effects and the home widget. */
     void sync(app::AppState& state);
 
+    /** @brief Pause or resume weather effect animations (e.g. when hidden or asleep). */
+    void set_fx_paused(bool paused);
+
 private:
     void build_header();
     void build_sun_layer();
+    void draw_sun_layer(lv_event_t* e);
     void build_cloud_layer();
     void build_rain_layer();
     void draw_rain_layer(lv_event_t* e);
     void build_snow_layer();
+    void draw_snow_layer(lv_event_t* e);
     void rebuild_widget(app::AppState& state);
     void step_fx();
     void update_fx_state(bool sun, bool clouds, bool rain, bool snow);
     [[nodiscard]] bool is_night() const;
 
     struct Snowflake {
-        lv_obj_t* dot = nullptr;
         int16_t x = 0;
         int16_t y = 0;
+        int16_t size = 4;
+        lv_opa_t opa = 180;
         int32_t y_milli = 0; ///< milli-pixels
         int16_t speed = 20;  ///< px per second
     };
@@ -97,18 +103,14 @@ private:
     lv_obj_t* rain_layer_ = nullptr;
     lv_obj_t* snow_layer_ = nullptr;
     lv_obj_t* sun_disc_ = nullptr;
-    std::array<lv_obj_t*, kSunRayCount> sun_rays_{};
     lv_timer_t* fx_timer_ = nullptr;
     std::array<Snowflake, kSnowflakeCount> snowflakes_{};
     std::array<RainDrop, kRainDropCount> raindrops_{};
     std::array<Cloud, kCloudCount> clouds_{};
     int sun_angle_ = 0;
     int32_t sun_angle_acc_ = 0;
-    std::array<int16_t, kSunRayCount> sun_ray_x_{};
-    std::array<int16_t, kSunRayCount> sun_ray_y_{};
-    std::array<int16_t, kSunRayCount> sun_ray_ang_{};
-    std::array<bool, kSunRayCount> sun_ray_init_{};
     uint32_t last_fx_ms_ = 0;
+    bool fx_paused_ = false;
     bool sun_active_ = false;
     bool clouds_active_ = false;
     bool rain_active_ = false;

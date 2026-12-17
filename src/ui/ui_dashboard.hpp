@@ -64,8 +64,10 @@ private:
     lv_obj_t* wifi_ico_ = nullptr;
     std::string last_datetime_;
     std::string last_sync_text_;
+    std::string last_alerts_text_;
     int last_ha_icon_state_ = -1;
     int last_wifi_icon_state_ = -1;
+    int last_alerts_tone_ = -1;
     bool home_mode_ = false;
 };
 
@@ -186,6 +188,7 @@ private:
     lv_obj_t* banner_ = nullptr;
     lv_obj_t* banner_lbl_ = nullptr;
     lv_obj_t* banner_retry_ = nullptr;
+    std::string banner_text_;
     lv_obj_t* toast_ = nullptr;
     lv_obj_t* toast_lbl_ = nullptr;
     uint32_t toast_until_ms_ = 0;

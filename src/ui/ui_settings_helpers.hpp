@@ -115,8 +115,8 @@ struct DeviceKindDesc {
     lv_color_t color;
 };
 
-inline const std::vector<DeviceKindDesc>& device_kind_descs() {
-    static const std::vector<DeviceKindDesc> descs = {
+inline std::vector<DeviceKindDesc> device_kind_descs() {
+    return {
         {SettingsDeviceFilter::Lights,       icons::kSun,         i18n::kFilterLights,      theme::col_amber()},
         {SettingsDeviceFilter::Covers,       icons::kBlinds,     i18n::kFilterCovers,      theme::col_primary()},
         {SettingsDeviceFilter::Locks,        icons::kLock,        i18n::kFilterLocks,       theme::col_amber()},
@@ -127,7 +127,6 @@ inline const std::vector<DeviceKindDesc>& device_kind_descs() {
         {SettingsDeviceFilter::Temperatures, icons::kThermometer, i18n::kFilterTemperatures, theme::col_primary()},
         {SettingsDeviceFilter::Humidity,     icons::kDroplet,     i18n::kFilterHumidity,    theme::col_primary()},
     };
-    return descs;
 }
 
 } // namespace ui::settings

@@ -19,7 +19,7 @@ namespace {
 
 std::string weather_signature(const app::WeatherEntity& w) {
     std::string s = w.available ? "1|" : "0|";
-    s += w.friendly_name + "|" + weather_condition_label(w.condition) + "|";
+    s += w.friendly_name + "|";
     s += std::string(w.has_apparent_temp ? "a" : "-") +
          (w.has_humidity ? "h" : "-") +
          (w.has_wind_speed ? "w" : "-") +
@@ -147,6 +147,7 @@ WeatherView::WeatherView(lv_obj_t* parent) {
 }
 
 void WeatherView::sync_values(const app::WeatherEntity& w) {
+    set_image_src_if_changed(hero_icon_, theme::weather_image_for(w.condition));
     set_label_text_if_changed(cond_lbl_, weather_condition_label(w.condition));
 
     char buf[48];
@@ -251,7 +252,7 @@ void WeatherView::rebuild(const app::AppState& state) {
 
 void WeatherView::rebuild_contents(const app::AppState& state) {
     lv_obj_clean(root_);
-    cond_lbl_ = temp_lbl_ = mm_lbl_ = nullptr;
+    hero_icon_ = cond_lbl_ = temp_lbl_ = mm_lbl_ = nullptr;
     humidity_lbl_ = wind_lbl_ = pressure_lbl_ = uv_lbl_ = visibility_lbl_ = dew_lbl_ = clouds_lbl_ = nullptr;
     hours_.clear();
     days_.clear();
@@ -292,7 +293,7 @@ void WeatherView::rebuild_contents(const app::AppState& state) {
         lv_obj_t* top_row = theme::make_row(hero, LV_SIZE_CONTENT, LV_FLEX_ALIGN_START);
         lv_obj_set_style_pad_column(top_row, 16, 0);
 
-        make_scaled_weather_icon(top_row, w.condition, 88);
+        hero_icon_ = make_scaled_weather_icon(top_row, w.condition, 88);
 
         lv_obj_t* cond_col = theme::make_col(top_row, 4, LV_FLEX_ALIGN_START);
         cond_lbl_ = lv_label_create(cond_col);

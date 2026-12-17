@@ -93,6 +93,7 @@ void ControlPanelView::rebuild_type_pills() {
 
 void ControlPanelView::rebuild_grid() {
     lbl_loading_status_ = nullptr;
+    last_loading_status_.clear();
     lv_obj_clean(layout_.grid);
     light_views_.clear();
     cover_views_.clear();
@@ -157,7 +158,8 @@ void ControlPanelView::rebuild_grid() {
             lv_obj_set_style_arc_width(sp, 6, LV_PART_INDICATOR);
 
             lbl_loading_status_ = lv_label_create(wrap);
-            lv_label_set_text(lbl_loading_status_, state_.loading_status().label.c_str());
+            last_loading_status_ = state_.loading_status().label;
+            lv_label_set_text(lbl_loading_status_, last_loading_status_.c_str());
             lv_obj_set_style_text_font(lbl_loading_status_, &font_inter_18, 0);
             lv_obj_set_style_text_color(lbl_loading_status_, theme::col_text_muted(), 0);
         } else {
@@ -176,7 +178,11 @@ void ControlPanelView::rebuild_grid() {
 
 void ControlPanelView::sync_values() {
     if (lbl_loading_status_ && state_.is_loading_devices()) {
-        lv_label_set_text(lbl_loading_status_, state_.loading_status().label.c_str());
+        const std::string label = state_.loading_status().label;
+        if (label != last_loading_status_) {
+            last_loading_status_ = label;
+            lv_label_set_text(lbl_loading_status_, last_loading_status_.c_str());
+        }
     }
     for (const auto& v : light_views_)  if (const auto* e = state_.find_light(v.entity_id))         v.sync(*e);
     for (const auto& v : cover_views_)  if (const auto* e = state_.find_cover(v.entity_id))         v.sync(*e);
@@ -200,8 +206,10 @@ void ControlPanelView::defer_refresh(bool rooms, bool pills, bool grid) {
 }
 
 void ControlPanelView::select_room(const std::string& area_id) {
+    if (active_area_id_ == area_id) return;
     active_area_id_ = area_id;
-    defer_refresh(true, true, true);
+    highlight_room_nav(room_nav_items_, active_area_id_);
+    defer_refresh(false, false, true);
 }
 
 void ControlPanelView::select_type(DeviceTypeFilter filter) {

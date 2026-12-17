@@ -23,6 +23,7 @@ struct DrawerLayout {
 /** @brief Entry inside a room navigation drawer. */
 struct RoomNavItem {
     std::string area_id;
+    std::string name;
     lv_obj_t* btn = nullptr;
     lv_obj_t* lbl = nullptr;
 };

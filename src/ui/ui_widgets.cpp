@@ -97,6 +97,17 @@ std::pair<const char*, lv_color_t> format_alarm_state(const std::string& st) {
 
 void LightCardView::sync(const app::LightEntity& entity) const {
     if (!btn || !state_lbl) return;
+    if (cache_.valid &&
+        cache_.is_on == entity.is_on &&
+        cache_.supports_brightness == entity.supports_brightness &&
+        cache_.brightness_pct == entity.brightness_pct) {
+        return;
+    }
+    cache_.valid = true;
+    cache_.is_on = entity.is_on;
+    cache_.supports_brightness = entity.supports_brightness;
+    cache_.brightness_pct = entity.brightness_pct;
+
     lv_obj_set_style_bg_color(btn, entity.is_on ? theme::col_amber_dark() : theme::col_surface(), 0);
     lv_obj_set_style_border_color(btn, entity.is_on ? theme::col_amber() : theme::col_border(), 0);
     if (icon_lbl) {
@@ -115,6 +126,10 @@ void LightCardView::sync(const app::LightEntity& entity) const {
 void CoverCardView::sync(const app::CoverEntity& entity) const {
     if (!pos_lbl || !shutter_fill) return;
     const int pos = std::clamp(entity.position, 0, 100);
+    if (cache_.valid && cache_.position == pos) return;
+    cache_.valid = true;
+    cache_.position = pos;
+
     if (pos >= 98) {
         lv_label_set_text(pos_lbl, i18n::kCoverStateOpen);
         lv_obj_set_style_text_color(pos_lbl, theme::col_primary(), 0);
@@ -133,6 +148,17 @@ void CoverCardView::sync(const app::CoverEntity& entity) const {
 
 void ThermostatCardView::sync(const app::ClimateEntity& entity) const {
     if (!current_lbl || !target_lbl || !mode_btn || !mode_lbl) return;
+    if (cache_.valid &&
+        cache_.current_temp == entity.current_temp &&
+        cache_.target_temp == entity.target_temp &&
+        cache_.hvac_mode == entity.hvac_mode) {
+        return;
+    }
+    cache_.valid = true;
+    cache_.current_temp = entity.current_temp;
+    cache_.target_temp = entity.target_temp;
+    cache_.hvac_mode = entity.hvac_mode;
+
     char buf[48];
     std::snprintf(buf, sizeof(buf), i18n::kCurrentTempUnitFmt, entity.current_temp, "°C");
     lv_label_set_text(current_lbl, buf);
@@ -159,6 +185,10 @@ void ThermostatCardView::sync(const app::ClimateEntity& entity) const {
 
 void AlarmCardView::sync(const app::AlarmEntity& entity) const {
     if (!status_lbl) return;
+    if (cache_.valid && cache_.state == entity.state) return;
+    cache_.valid = true;
+    cache_.state = entity.state;
+
     auto [txt, col] = format_alarm_state(entity.state);
     lv_label_set_text(status_lbl, txt);
     lv_obj_set_style_text_color(status_lbl, col, 0);
@@ -166,6 +196,17 @@ void AlarmCardView::sync(const app::AlarmEntity& entity) const {
 
 void ActionCardView::sync(const app::ActionEntity& entity) const {
     if (!status_lbl) return;
+    if (cache_.valid &&
+        cache_.available == entity.available &&
+        cache_.running == entity.running &&
+        cache_.is_script == entity.is_script) {
+        return;
+    }
+    cache_.valid = true;
+    cache_.available = entity.available;
+    cache_.running = entity.running;
+    cache_.is_script = entity.is_script;
+
     if (!entity.available) {
         lv_label_set_text(status_lbl, i18n::kSceneUnavailable);
         lv_obj_set_style_text_color(status_lbl, theme::col_text_muted(), 0);
@@ -180,6 +221,15 @@ void ActionCardView::sync(const app::ActionEntity& entity) const {
 
 void TempSensorCardView::sync(const app::TempSensorEntity& entity) const {
     if (!value_lbl) return;
+    if (cache_.valid &&
+        cache_.value == entity.value &&
+        cache_.unit == entity.unit) {
+        return;
+    }
+    cache_.valid = true;
+    cache_.value = entity.value;
+    cache_.unit = entity.unit;
+
     char buf[32];
     std::snprintf(buf, sizeof(buf), i18n::kSensorValueUnitFmt, entity.value, entity.unit.c_str());
     lv_label_set_text(value_lbl, buf);
@@ -187,6 +237,15 @@ void TempSensorCardView::sync(const app::TempSensorEntity& entity) const {
 
 void VacuumCardView::sync(const app::VacuumEntity& entity) const {
     if (!status_lbl) return;
+    if (cache_.valid &&
+        cache_.state == entity.state &&
+        cache_.battery_level == entity.battery_level) {
+        return;
+    }
+    cache_.valid = true;
+    cache_.state = entity.state;
+    cache_.battery_level = entity.battery_level;
+
     const std::string st = app::vacuum_state_label(entity.state);
     lv_color_t col = theme::col_text_muted();
     if (entity.state == "cleaning")       col = theme::col_green();
@@ -548,14 +607,42 @@ TempSensorCardView create_temp_sensor_card(
 
 void sync_sensor_sparkline(TempSensorCardView& view, const app::SensorHistory* history) {
     if (!view.chart) return;
+    auto& sc = view.sparkline_cache;
     if (!history || history->points.size() < 2) {
-        lv_obj_add_flag(view.chart, LV_OBJ_FLAG_HIDDEN);
+        if (!sc.valid || sc.visible) {
+            lv_obj_add_flag(view.chart, LV_OBJ_FLAG_HIDDEN);
+            sc = TempSensorCardView::SparklineCache{};
+            sc.valid = true;
+            sc.visible = false;
+        }
         return;
     }
-    lv_obj_remove_flag(view.chart, LV_OBJ_FLAG_HIDDEN);
+
     const std::size_t n = history->points.size();
-    float mn = history->points.front().value;
-    float mx = history->points.front().value;
+    const auto& front = history->points.front();
+    const auto& back = history->points.back();
+    if (sc.valid && sc.visible &&
+        sc.point_count == n &&
+        sc.first_timestamp == front.timestamp &&
+        sc.first_value == front.value &&
+        sc.last_timestamp == back.timestamp &&
+        sc.last_value == back.value) {
+        return;
+    }
+
+    if (!sc.valid || !sc.visible) {
+        lv_obj_remove_flag(view.chart, LV_OBJ_FLAG_HIDDEN);
+    }
+    sc.valid = true;
+    sc.visible = true;
+    sc.point_count = n;
+    sc.first_timestamp = front.timestamp;
+    sc.first_value = front.value;
+    sc.last_timestamp = back.timestamp;
+    sc.last_value = back.value;
+
+    float mn = front.value;
+    float mx = front.value;
     for (const auto& p : history->points) {
         mn = std::min(mn, p.value);
         mx = std::max(mx, p.value);
@@ -603,6 +690,7 @@ ActionCardView create_action_card(lv_obj_t* parent, app::AppState& state, const 
         if (is_script) state.run_script(id); else state.run_scene(id);
     });
 
+    passthrough_card_touches(card);
     ActionCardView view{entity.entity_id, status_lbl};
     view.sync(entity);
     return view;
@@ -652,6 +740,10 @@ VacuumCardView create_vacuum_card(
 
 void LockCardView::sync(const app::LockEntity& entity) const {
     if (!status_lbl || !icon_lbl) return;
+    if (cache_.valid && cache_.state == entity.state) return;
+    cache_.valid = true;
+    cache_.state = entity.state;
+
     const bool locked = (entity.state == "locked");
     const bool jammed = (entity.state == "jammed");
     lv_label_set_text(icon_lbl, locked ? icons::kLock : icons::kUnlock);
@@ -736,6 +828,15 @@ LockCardView create_lock_card(
 
 void BinarySensorCardView::sync(const app::BinarySensorEntity& entity) const {
     if (!state_lbl || !icon_lbl || !card) return;
+    if (cache_.valid &&
+        cache_.device_class == entity.device_class &&
+        cache_.is_on == entity.is_on) {
+        return;
+    }
+    cache_.valid = true;
+    cache_.device_class = entity.device_class;
+    cache_.is_on = entity.is_on;
+
     const auto& dc = entity.device_class;
     const bool is_safety = (dc == "smoke" || dc == "moisture" || dc == "gas");
     const bool is_motion = (dc == "motion" || dc == "occupancy" || dc == "vibration");

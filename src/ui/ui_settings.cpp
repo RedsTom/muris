@@ -131,8 +131,12 @@ void SettingsView::select_tab(SettingsTab tab) {
         if (active) lv_obj_remove_flag(pages_[i], LV_OBJ_FLAG_HIDDEN);
         else        lv_obj_add_flag(pages_[i], LV_OBJ_FLAG_HIDDEN);
     }
-    if (tab == SettingsTab::Wifi && wifi_tab_) {
+    if (tab == SettingsTab::Status && status_tab_) {
+        status_tab_->sync(state_);
+    } else if (tab == SettingsTab::Wifi && wifi_tab_) {
         wifi_tab_->request_auto_scan();
+    } else if (tab == SettingsTab::Advanced && advanced_tab_) {
+        advanced_tab_->refresh();
     }
     if (on_tab_changed_) on_tab_changed_();
 }

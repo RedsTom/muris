@@ -416,16 +416,7 @@ void SettingsPersonalizationTab::close_modal() {
 }
 
 void SettingsPersonalizationTab::defer(std::function<void()> fn) {
-    struct Ctx { std::function<void()> fn; };
-    auto* ctx = new Ctx{std::move(fn)};
-    if (lv_async_call([](void* p) {
-            auto* c = static_cast<Ctx*>(p);
-            auto f = std::move(c->fn);
-            delete c;
-            f();
-        }, ctx) != LV_RESULT_OK) {
-        delete ctx;
-    }
+    deferred_.schedule(std::move(fn), 1);
 }
 
 void SettingsPersonalizationTab::refresh() {

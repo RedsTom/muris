@@ -11,6 +11,10 @@ DeviceDetailModal::DeviceDetailModal(lv_obj_t* parent, app::AppState& state) : s
     lv_obj_add_flag(overlay_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_event_cb(overlay_, [](lv_event_t* e) {
         auto* self = static_cast<DeviceDetailModal*>(lv_event_get_user_data(e));
+        if (self) self->overlay_ = nullptr;
+    }, LV_EVENT_DELETE, this);
+    lv_obj_add_event_cb(overlay_, [](lv_event_t* e) {
+        auto* self = static_cast<DeviceDetailModal*>(lv_event_get_user_data(e));
         if (lv_event_get_target(e) == self->overlay_) {
             self->close();
         }
@@ -68,6 +72,15 @@ DeviceDetailModal::DeviceDetailModal(lv_obj_t* parent, app::AppState& state) : s
     lv_obj_set_flex_flow(body_, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(body_, 14, 0);
     lv_obj_remove_flag(body_, LV_OBJ_FLAG_SCROLLABLE);
+}
+
+DeviceDetailModal::~DeviceDetailModal() {
+    close_deferred_.cancel();
+    active_body_.reset();
+    if (overlay_) {
+        lv_obj_delete(overlay_);
+        overlay_ = nullptr;
+    }
 }
 
 bool DeviceDetailModal::is_open() const {

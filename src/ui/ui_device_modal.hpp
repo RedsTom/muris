@@ -21,6 +21,7 @@ namespace ui {
 class DeviceDetailModal {
 public:
     DeviceDetailModal(lv_obj_t* parent, app::AppState& state);
+    ~DeviceDetailModal();
 
     /** @brief Open detail modal for a light or switch entity. */
     void open_light(const std::string& entity_id);

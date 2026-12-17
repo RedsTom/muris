@@ -229,28 +229,38 @@ public:
     void sync(lv_obj_t* icon_lbl) override {
         const auto* l = state_.find_light(entity_id_);
         if (!l) return;
-        if (icon_lbl) {
-            lv_obj_set_style_text_color(icon_lbl, l->is_on ? theme::col_amber() : theme::col_text_muted(), 0);
-        }
-        if (toggle_btn_ && toggle_lbl_) {
-            lv_obj_set_style_bg_color(toggle_btn_, l->is_on ? theme::col_amber_dark() : theme::col_btn(), 0);
-            lv_obj_set_style_text_color(toggle_lbl_, l->is_on ? theme::col_amber() : theme::col_text(), 0);
-            lv_label_set_text(toggle_lbl_, l->is_on ? i18n::kLightModalOn : i18n::kLightModalOff);
+        if (!last_init_ || last_is_on_ != l->is_on) {
+            if (icon_lbl) {
+                lv_obj_set_style_text_color(icon_lbl, l->is_on ? theme::col_amber() : theme::col_text_muted(), 0);
+            }
+            if (toggle_btn_ && toggle_lbl_) {
+                lv_obj_set_style_bg_color(toggle_btn_, l->is_on ? theme::col_amber_dark() : theme::col_btn(), 0);
+                lv_obj_set_style_text_color(toggle_lbl_, l->is_on ? theme::col_amber() : theme::col_text(), 0);
+                lv_label_set_text(toggle_lbl_, l->is_on ? i18n::kLightModalOn : i18n::kLightModalOff);
+            }
+            last_is_on_ = l->is_on;
         }
         if (slider_ && val_lbl_ && !dragging_) {
             const int pct = l->is_on ? l->brightness_pct : 0;
-            lv_slider_set_value(slider_, pct, LV_ANIM_OFF);
-            char buf[16];
-            std::snprintf(buf, sizeof(buf), "%d%%", pct);
-            lv_label_set_text(val_lbl_, buf);
+            if (!last_init_ || pct != last_pct_) {
+                lv_slider_set_value(slider_, pct, LV_ANIM_OFF);
+                char buf[16];
+                std::snprintf(buf, sizeof(buf), "%d%%", pct);
+                lv_label_set_text(val_lbl_, buf);
+                last_pct_ = pct;
+            }
         }
         if (cct_slider_ && cct_lbl_ && !cct_dragging_) {
             const int k = l->color_temp_kelvin > 0 ? l->color_temp_kelvin : 3500;
-            lv_slider_set_value(cct_slider_, k, LV_ANIM_OFF);
-            char buf[24];
-            std::snprintf(buf, sizeof(buf), "%d K", k);
-            lv_label_set_text(cct_lbl_, buf);
+            if (!last_init_ || k != last_kelvin_) {
+                lv_slider_set_value(cct_slider_, k, LV_ANIM_OFF);
+                char buf[24];
+                std::snprintf(buf, sizeof(buf), "%d K", k);
+                lv_label_set_text(cct_lbl_, buf);
+                last_kelvin_ = k;
+            }
         }
+        last_init_ = true;
     }
 
 private:
@@ -264,6 +274,10 @@ private:
     lv_obj_t* cct_lbl_ = nullptr;
     lv_obj_t* cct_slider_ = nullptr;
     bool cct_dragging_ = false;
+    bool last_init_ = false;
+    bool last_is_on_ = false;
+    int last_pct_ = -1;
+    int last_kelvin_ = -1;
 };
 
 class CoverModalBody final : public IDeviceModalBody {
@@ -360,6 +374,8 @@ public:
     void sync(lv_obj_t* /*icon_lbl*/) override {
         const auto* c = state_.find_cover(entity_id_);
         if (!c || !slider_ || !val_lbl_ || dragging_) return;
+        if (c->position == last_pos_) return;
+        last_pos_ = c->position;
         lv_slider_set_value(slider_, 100 - c->position, LV_ANIM_OFF);
         update_status_label(c->position);
     }
@@ -386,6 +402,7 @@ private:
     lv_obj_t* val_lbl_ = nullptr;
     lv_obj_t* slider_ = nullptr;
     bool dragging_ = false;
+    int last_pos_ = -1;
 };
 
 } // namespace

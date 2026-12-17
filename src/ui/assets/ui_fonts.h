@@ -7,7 +7,6 @@ extern "C" {
 #endif
 
 LV_FONT_DECLARE(font_lucide_22);
-LV_FONT_DECLARE(font_lucide_44);
 LV_FONT_DECLARE(font_outfit_18);
 LV_FONT_DECLARE(font_outfit_24);
 LV_FONT_DECLARE(font_outfit_32);

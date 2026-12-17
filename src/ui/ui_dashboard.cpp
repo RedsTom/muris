@@ -41,7 +41,6 @@ void TopBarView::build(lv_obj_t* scr) {
     lv_obj_set_pos(topbar_, 0, 0);
     lv_obj_set_style_bg_color(topbar_, theme::col_bar(), 0);
     lv_obj_set_style_bg_opa(topbar_, LV_OPA_COVER, 0);
-    lv_obj_set_style_border_width(topbar_, 0, 0);
     lv_obj_set_style_radius(topbar_, 0, 0);
     lv_obj_set_style_pad_hor(topbar_, 24, 0);
     lv_obj_set_style_pad_ver(topbar_, 4, 0);
@@ -119,6 +118,8 @@ void TopBarView::set_home_mode(bool home) {
         if (sync_) lv_obj_set_style_text_color(sync_, theme::col_on_sky(), 0);
         last_ha_icon_state_ = -1;
         last_wifi_icon_state_ = -1;
+        last_alerts_tone_ = -1;
+        last_alerts_text_.clear();
         lv_obj_add_flag(ico_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(title_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(datetime_, LV_OBJ_FLAG_HIDDEN);
@@ -132,6 +133,8 @@ void TopBarView::set_home_mode(bool home) {
         if (wifi_ico_) lv_obj_set_style_text_color(wifi_ico_, theme::col_text_muted(), 0);
         last_ha_icon_state_ = -1;
         last_wifi_icon_state_ = -1;
+        last_alerts_tone_ = 0;
+        last_alerts_text_.clear();
         lv_obj_remove_flag(ico_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(title_, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(datetime_, LV_OBJ_FLAG_HIDDEN);
@@ -214,55 +217,64 @@ void TopBarView::update_sync_indicator(const app::AppState& state) {
 void TopBarView::update_alerts(const app::AppState& state) {
     if (!alerts_) return;
     char abuf[96];
+    std::string line;
+    int tone = 0; // 0 = hidden, 1 = amber, 2 = red
+
     if (home_mode_) {
         const auto summary = state.alerts_summary();
         const int critical = summary.hazards + summary.triggered_alarms + summary.jammed_locks;
-        const std::string line = [&]() -> std::string {
-            if (critical > 0) {
-                std::snprintf(abuf, sizeof(abuf), i18n::kTopbarAlertFmt, critical);
-                return abuf;
-            }
-            if (summary.openings > 0) {
-                std::snprintf(abuf, sizeof(abuf), i18n::kTopbarOpenFmt, summary.openings);
-                return abuf;
-            }
-            if (summary.low_batteries > 0) {
-                std::snprintf(abuf, sizeof(abuf), "%s %d", i18n::kWidgetAlerts, summary.low_batteries);
-                return abuf;
-            }
-            if (summary.unavailable > 0) {
-                std::snprintf(abuf, sizeof(abuf), "%s : %d", i18n::kOfflineTitle, summary.unavailable);
-                return abuf;
-            }
-            return {};
-        }();
-        if (line.empty()) {
-            lv_obj_add_flag(alerts_, LV_OBJ_FLAG_HIDDEN);
-            return;
+        if (critical > 0) {
+            std::snprintf(abuf, sizeof(abuf), i18n::kTopbarAlertFmt, critical);
+            line = abuf;
+            tone = 2;
+        } else if (summary.openings > 0) {
+            std::snprintf(abuf, sizeof(abuf), i18n::kTopbarOpenFmt, summary.openings);
+            line = abuf;
+            tone = 1;
+        } else if (summary.low_batteries > 0) {
+            std::snprintf(abuf, sizeof(abuf), "%s %d", i18n::kWidgetAlerts, summary.low_batteries);
+            line = abuf;
+            tone = 1;
+        } else if (summary.unavailable > 0) {
+            std::snprintf(abuf, sizeof(abuf), "%s : %d", i18n::kOfflineTitle, summary.unavailable);
+            line = abuf;
+            tone = 1;
         }
-        lv_label_set_text(alerts_, line.c_str());
-        const bool red = critical > 0;
-        lv_obj_set_style_bg_color(alerts_, red ? theme::col_red_dark() : theme::col_amber_dark(), 0);
-        lv_obj_set_style_text_color(alerts_, red ? theme::col_red() : theme::col_amber(), 0);
-        lv_obj_remove_flag(alerts_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        const std::size_t alerts = state.alert_binary_sensor_count();
+        const std::size_t opens  = state.open_binary_sensor_count();
+        if (alerts > 0) {
+            std::snprintf(abuf, sizeof(abuf), i18n::kTopbarAlertFmt, static_cast<int>(alerts));
+            line = abuf;
+            tone = 2;
+        } else if (opens > 0) {
+            std::snprintf(abuf, sizeof(abuf), i18n::kTopbarOpenFmt, static_cast<int>(opens));
+            line = abuf;
+            tone = 1;
+        }
+    }
+
+    if (tone == 0) {
+        if (last_alerts_tone_ != 0) {
+            lv_obj_add_flag(alerts_, LV_OBJ_FLAG_HIDDEN);
+            last_alerts_tone_ = 0;
+            last_alerts_text_.clear();
+        }
         return;
     }
-    const std::size_t alerts = state.alert_binary_sensor_count();
-    const std::size_t opens  = state.open_binary_sensor_count();
-    if (alerts > 0) {
-        std::snprintf(abuf, sizeof(abuf), i18n::kTopbarAlertFmt, static_cast<int>(alerts));
-        lv_label_set_text(alerts_, abuf);
-        lv_obj_set_style_bg_color(alerts_, theme::col_red_dark(), 0);
-        lv_obj_set_style_text_color(alerts_, theme::col_red(), 0);
-        lv_obj_remove_flag(alerts_, LV_OBJ_FLAG_HIDDEN);
-    } else if (opens > 0) {
-        std::snprintf(abuf, sizeof(abuf), i18n::kTopbarOpenFmt, static_cast<int>(opens));
-        lv_label_set_text(alerts_, abuf);
-        lv_obj_set_style_bg_color(alerts_, theme::col_amber_dark(), 0);
-        lv_obj_set_style_text_color(alerts_, theme::col_amber(), 0);
-        lv_obj_remove_flag(alerts_, LV_OBJ_FLAG_HIDDEN);
-    } else {
-        lv_obj_add_flag(alerts_, LV_OBJ_FLAG_HIDDEN);
+
+    if (last_alerts_text_ != line) {
+        lv_label_set_text(alerts_, line.c_str());
+        last_alerts_text_ = std::move(line);
+    }
+    if (last_alerts_tone_ != tone) {
+        const bool red = (tone == 2);
+        lv_obj_set_style_bg_color(alerts_, red ? theme::col_red_dark() : theme::col_amber_dark(), 0);
+        lv_obj_set_style_text_color(alerts_, red ? theme::col_red() : theme::col_amber(), 0);
+        if (last_alerts_tone_ <= 0) {
+            lv_obj_remove_flag(alerts_, LV_OBJ_FLAG_HIDDEN);
+        }
+        last_alerts_tone_ = tone;
     }
 }
 
@@ -623,6 +635,7 @@ void UiDashboard::destroy_ui() {
     banner_ = nullptr;
     banner_lbl_ = nullptr;
     banner_retry_ = nullptr;
+    banner_text_.clear();
     toast_ = nullptr;
     toast_lbl_ = nullptr;
     ota_btn_ = nullptr;
@@ -703,6 +716,7 @@ bool UiDashboard::has_pending_updates() const {
 void UiDashboard::enter_sleep() {
     quick_panel_.close();
     select_page(PageId::LockScreen);
+    if (lockscreen_) lockscreen_->set_fx_paused(true);
     backlight_.set_awake(false);
     sleep_.show();
 }
@@ -710,6 +724,7 @@ void UiDashboard::enter_sleep() {
 void UiDashboard::wake_up() {
     backlight_.set_awake(true);
     sleep_.hide();
+    if (lockscreen_) lockscreen_->set_fx_paused(active_page_ != PageId::LockScreen);
     lv_display_trigger_activity(nullptr);
 }
 
@@ -723,6 +738,7 @@ void UiDashboard::select_page(PageId page) {
     for (lv_obj_t* v : all_views) lv_obj_add_flag(v, LV_OBJ_FLAG_HIDDEN);
 
     const bool is_lock = (page == PageId::LockScreen);
+    if (lockscreen_) lockscreen_->set_fx_paused(!is_lock);
     topbar_.set_visible(true);
     topbar_.set_home_mode(is_lock);
     quick_panel_.set_home_mode(is_lock);
@@ -887,7 +903,9 @@ void UiDashboard::update_banner() {
     const bool offline = state_.conn_state() != ha::HaConnState::Connected;
     const bool loading = state_.is_loading_devices();
     if (loading || active_page_ == PageId::LockScreen || (!offline && !loading)) {
-        lv_obj_add_flag(banner_, LV_OBJ_FLAG_HIDDEN);
+        if (!lv_obj_has_flag(banner_, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(banner_, LV_OBJ_FLAG_HIDDEN);
+        }
         return;
     }
     std::string text;
@@ -899,11 +917,18 @@ void UiDashboard::update_banner() {
     } else {
         text = std::string(i18n::kOfflineTitle) + " - " + i18n::kOfflineNoCache;
     }
-    lv_label_set_text(banner_lbl_, text.c_str());
-    lv_obj_remove_flag(banner_, LV_OBJ_FLAG_HIDDEN);
+    if (banner_text_ != text) {
+        lv_label_set_text(banner_lbl_, text.c_str());
+        banner_text_ = std::move(text);
+    }
+    if (lv_obj_has_flag(banner_, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_remove_flag(banner_, LV_OBJ_FLAG_HIDDEN);
+    }
     if (banner_retry_) {
-        if (!loading && offline) lv_obj_remove_flag(banner_retry_, LV_OBJ_FLAG_HIDDEN);
-        else lv_obj_add_flag(banner_retry_, LV_OBJ_FLAG_HIDDEN);
+        const bool want_retry = !loading && offline;
+        const bool is_hidden = lv_obj_has_flag(banner_retry_, LV_OBJ_FLAG_HIDDEN);
+        if (want_retry && is_hidden) lv_obj_remove_flag(banner_retry_, LV_OBJ_FLAG_HIDDEN);
+        else if (!want_retry && !is_hidden) lv_obj_add_flag(banner_retry_, LV_OBJ_FLAG_HIDDEN);
     }
 }
 
@@ -972,6 +997,12 @@ void UiDashboard::open_overflow_dialog() {
         lv_obj_set_flex_flow(overflow_overlay_, LV_FLEX_FLOW_ROW);
         lv_obj_set_flex_align(overflow_overlay_, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_remove_flag(overflow_overlay_, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_event_cb(overflow_overlay_, [](lv_event_t* e) {
+            auto* self = static_cast<UiDashboard*>(lv_event_get_user_data(e));
+            if (self && lv_event_get_target(e) == self->overflow_overlay_) {
+                self->close_overflow_dialog();
+            }
+        }, LV_EVENT_CLICKED, this);
 
 
         lv_obj_t* card = lv_obj_create(overflow_overlay_);

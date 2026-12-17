@@ -80,9 +80,6 @@ void rebuild_room_nav(
     std::vector<RoomNavItem>& out_items,
     std::function<void(const std::string&)> on_select
 ) {
-    lv_obj_clean(drawer);
-    out_items.clear();
-
     std::vector<std::pair<std::string, std::string>> rooms;
     rooms.emplace_back(kAllAreasId, i18n::kAllRooms);
     for (const auto& area : all_areas) {
@@ -90,6 +87,26 @@ void rebuild_room_nav(
             rooms.emplace_back(area.area_id, area.name);
         }
     }
+
+    bool same = (rooms.size() == out_items.size());
+    if (same) {
+        for (std::size_t i = 0; i < rooms.size(); ++i) {
+            if (out_items[i].area_id != rooms[i].first || out_items[i].name != rooms[i].second) {
+                same = false;
+                break;
+            }
+        }
+    }
+    if (same) {
+        const bool still_exists = std::any_of(out_items.begin(), out_items.end(),
+            [&](const RoomNavItem& item) { return item.area_id == active_area_id; });
+        if (!still_exists) active_area_id = kAllAreasId;
+        highlight_room_nav(out_items, active_area_id);
+        return;
+    }
+
+    lv_obj_clean(drawer);
+    out_items.clear();
 
     struct RoomCtx {
         std::string area_id;
@@ -119,7 +136,7 @@ void rebuild_room_nav(
             if (c->cb) c->cb(c->area_id);
         }, LV_EVENT_CLICKED, ctx);
 
-        out_items.push_back(RoomNavItem{aid, b, lbl});
+        out_items.push_back(RoomNavItem{aid, label, b, lbl});
     }
 
     const bool still_exists = std::any_of(out_items.begin(), out_items.end(),

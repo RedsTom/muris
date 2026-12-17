@@ -125,48 +125,70 @@ void SettingsAdvancedTab::build_update_card() {
 }
 
 void SettingsAdvancedTab::update_ota_ui() {
-    if (!lbl_ota_status_) return;
+    if (!lbl_ota_status_ || !root_ || !lv_obj_is_visible(root_)) return;
     const auto& ota = state_.ota();
     char buf[160];
+    std::string text;
+    lv_color_t col = theme::col_text_muted();
     bool show_install = false;
     switch (ota.state()) {
         case app::OtaState::Idle:
-            lv_label_set_text(lbl_ota_status_, "");
             break;
         case app::OtaState::Checking:
-            lv_label_set_text(lbl_ota_status_, i18n::kUpdateChecking);
-            lv_obj_set_style_text_color(lbl_ota_status_, theme::col_amber(), 0);
+            text = i18n::kUpdateChecking;
+            col = theme::col_amber();
             break;
         case app::OtaState::UpToDate:
-            lv_label_set_text(lbl_ota_status_, i18n::kUpdateUpToDate);
-            lv_obj_set_style_text_color(lbl_ota_status_, theme::col_green(), 0);
+            text = i18n::kUpdateUpToDate;
+            col = theme::col_green();
             break;
         case app::OtaState::Available:
             std::snprintf(buf, sizeof(buf), i18n::kUpdateAvailableFmt, ota.manifest().version.c_str());
-            lv_label_set_text(lbl_ota_status_, buf);
-            lv_obj_set_style_text_color(lbl_ota_status_, theme::col_amber(), 0);
+            text = buf;
+            col = theme::col_amber();
             show_install = true;
             break;
         case app::OtaState::Downloading:
             std::snprintf(buf, sizeof(buf), i18n::kUpdateDownloadingFmt, ota.progress());
-            lv_label_set_text(lbl_ota_status_, buf);
-            lv_obj_set_style_text_color(lbl_ota_status_, theme::col_primary(), 0);
+            text = buf;
+            col = theme::col_primary();
             break;
         case app::OtaState::Installed:
-            lv_label_set_text(lbl_ota_status_, i18n::kUpdateRestarting);
-            lv_obj_set_style_text_color(lbl_ota_status_, theme::col_green(), 0);
+            text = i18n::kUpdateRestarting;
+            col = theme::col_green();
             break;
-        case app::OtaState::Failed: {
-            const std::string msg = ota.message().empty() ? i18n::kUpdateFailed : (std::string(i18n::kUpdateFailed) + " (" + ota.message() + ")");
-            lv_label_set_text(lbl_ota_status_, msg.c_str());
-            lv_obj_set_style_text_color(lbl_ota_status_, theme::col_red(), 0);
+        case app::OtaState::Failed:
+            text = ota.message().empty()
+                ? i18n::kUpdateFailed
+                : (std::string(i18n::kUpdateFailed) + " (" + ota.message() + ")");
+            col = theme::col_red();
             break;
-        }
     }
-    if (btn_ota_install_) {
+
+    if (ota_cache_valid_ &&
+        last_ota_state_ == ota.state() &&
+        last_ota_text_ == text &&
+        lv_color_eq(last_ota_col_, col) &&
+        last_show_install_ == show_install) {
+        return;
+    }
+
+    if (!ota_cache_valid_ || last_ota_text_ != text) {
+        lv_label_set_text(lbl_ota_status_, text.c_str());
+    }
+    if (!ota_cache_valid_ || !lv_color_eq(last_ota_col_, col)) {
+        lv_obj_set_style_text_color(lbl_ota_status_, col, 0);
+    }
+    if (btn_ota_install_ && (!ota_cache_valid_ || last_show_install_ != show_install)) {
         if (show_install) lv_obj_remove_flag(btn_ota_install_, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(btn_ota_install_, LV_OBJ_FLAG_HIDDEN);
     }
+
+    ota_cache_valid_ = true;
+    last_ota_state_ = ota.state();
+    last_ota_text_ = std::move(text);
+    last_ota_col_ = col;
+    last_show_install_ = show_install;
 }
 
 void SettingsAdvancedTab::show_backup_result(const char* text, lv_color_t color) {

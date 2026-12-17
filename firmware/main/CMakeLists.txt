@@ -41,7 +41,6 @@ set(UI_SRCS
 
 set(ASSET_SRCS
     "../../src/ui/assets/font_lucide_22.c"
-    "../../src/ui/assets/font_lucide_44.c"
     "../../src/ui/assets/font_outfit_18.c"
     "../../src/ui/assets/font_outfit_24.c"
     "../../src/ui/assets/font_outfit_32.c"

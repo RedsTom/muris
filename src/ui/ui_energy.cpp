@@ -46,16 +46,23 @@ std::string energy_signature(const app::EnergyState& en) {
     return s;
 }
 
-void fill_hourly_series(lv_obj_t* chart, lv_chart_series_t* ser, const app::EnergySensorEntity& m, bool loading) {
-    if (!chart || !ser) return;
-    lv_chart_set_range(chart, LV_CHART_AXIS_PRIMARY_Y, 0, chart_range_max(m));
+void fill_hourly_series(EnergyMeterRef& ref, const app::EnergySensorEntity& m, bool loading) {
+    if (!ref.chart || !ref.series) return;
+    if (ref.cache_valid &&
+        ref.last_loading == loading &&
+        ref.last_available == m.available &&
+        ref.last_hourly == m.hourly) {
+        return;
+    }
+    ref.last_hourly = m.hourly;
+    lv_chart_set_range(ref.chart, LV_CHART_AXIS_PRIMARY_Y, 0, chart_range_max(m));
     for (int h = 0; h < 24; ++h) {
         const int32_t v = loading || !m.available
             ? 0
             : static_cast<int32_t>(m.hourly[static_cast<std::size_t>(h)] * kChartMilliScale);
-        lv_chart_set_value_by_id(chart, ser, static_cast<uint32_t>(h), v);
+        lv_chart_set_value_by_id(ref.chart, ref.series, static_cast<uint32_t>(h), v);
     }
-    lv_chart_refresh(chart);
+    lv_chart_refresh(ref.chart);
 }
 
 void set_label_text_if_changed(lv_obj_t* lbl, const char* text) {
@@ -151,7 +158,6 @@ void build_hourly_meter_card(
     lv_obj_set_style_radius(chart, 4, LV_PART_ITEMS);
 
     lv_chart_series_t* ser = lv_chart_add_series(chart, accent, LV_CHART_AXIS_PRIMARY_Y);
-    fill_hourly_series(chart, ser, m, loading);
 
     lv_obj_t* axis = theme::make_row(card, LV_SIZE_CONTENT, LV_FLEX_ALIGN_SPACE_BETWEEN);
     for (const char* hl : i18n::kEnergyAxisHours) {
@@ -169,6 +175,12 @@ void build_hourly_meter_card(
     ref.series = ser;
     ref.accent = accent;
     ref.hourly = true;
+    fill_hourly_series(ref, m, loading);
+    ref.cache_valid = true;
+    ref.last_loading = loading;
+    ref.last_available = m.available;
+    ref.last_value = m.value;
+    ref.last_daily_cost = m.daily_cost;
     refs.push_back(ref);
 }
 
@@ -225,6 +237,11 @@ void build_compact_meter_card(
     ref.cost_lbl = cost;
     ref.accent = accent;
     ref.hourly = false;
+    ref.cache_valid = true;
+    ref.last_loading = loading;
+    ref.last_available = m.available;
+    ref.last_value = m.value;
+    ref.last_daily_cost = m.daily_cost;
     refs.push_back(ref);
 }
 
@@ -237,8 +254,16 @@ EnergyView::EnergyView(lv_obj_t* parent) {
 }
 
 void EnergyView::sync_values(const app::EnergyState& en) {
-    auto apply = [&](const EnergyMeterRef& ref, const app::EnergySensorEntity& m) {
+    auto apply = [&](EnergyMeterRef& ref, const app::EnergySensorEntity& m) {
         if (!ref.value_lbl) return;
+        if (ref.cache_valid &&
+            ref.last_loading == en.loading &&
+            ref.last_available == m.available &&
+            ref.last_value == m.value &&
+            ref.last_daily_cost == m.daily_cost &&
+            (!ref.hourly || ref.last_hourly == m.hourly)) {
+            return;
+        }
         if (ref.hourly) {
             char vbuf[48];
             std::snprintf(vbuf, sizeof(vbuf), "%.2f %s", m.value, m.unit.c_str());
@@ -248,7 +273,7 @@ void EnergyView::sync_values(const app::EnergyState& en) {
                 std::snprintf(cbuf, sizeof(cbuf), i18n::kCurrencyFmt, m.daily_cost);
                 set_label_text_if_changed(ref.cost_lbl, cbuf);
             }
-            fill_hourly_series(ref.chart, ref.series, m, en.loading);
+            fill_hourly_series(ref, m, en.loading);
         } else if (en.loading) {
             set_label_text_if_changed(ref.value_lbl, i18n::kLoadingShort);
         } else if (m.available) {
@@ -258,9 +283,14 @@ void EnergyView::sync_values(const app::EnergyState& en) {
         } else {
             set_label_text_if_changed(ref.value_lbl, i18n::kNoData);
         }
+        ref.cache_valid = true;
+        ref.last_loading = en.loading;
+        ref.last_available = m.available;
+        ref.last_value = m.value;
+        ref.last_daily_cost = m.daily_cost;
     };
 
-    for (const auto& ref : meters_) {
+    for (auto& ref : meters_) {
         const app::EnergySensorEntity* found = nullptr;
         for (const auto& m : en.electricity) {
             if (m.entity_id == ref.entity_id) { found = &m; break; }
