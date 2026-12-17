@@ -59,5 +59,5 @@ mise exec -- xmake run controlscreen_sim --screenshots
   - To resize an `lv_image`, use `lv_obj_set_size(img, w, h)` + `lv_image_set_inner_align(img, LV_IMAGE_ALIGN_STRETCH)`.
   - On `LV_EVENT_LONG_PRESSED` opening a modal, call `lv_indev_wait_release(lv_indev_active())` before opening the modal.
 - **Releases & `VERSION`**:
-  - **Always bump `VERSION` when making a release** (e.g. set `VERSION` to `X.Y.Z-beta` before creating and pushing tag `vX.Y.Z`). Never cut a release tag without bumping `VERSION`.
-  - Local ESP-IDF builds read `VERSION` (auto-appending `-beta` if absent), while CI sets `MURIS_VERSION=vX.Y.Z` for the stable firmware artifact and auto-bumps `VERSION` on `main` to `X.Y.(Z+1)-beta`.
+  - `VERSION` tracks the **in-development `-beta` version** (e.g. `1.1.5-beta` while working toward `v1.1.5`). Local ESP-IDF builds read `VERSION` (auto-appending `-beta` if absent).
+  - When cutting a release `vX.Y.Z`: ensure `VERSION` matches `X.Y.Z-beta` (adjust it first if releasing a minor/major bump instead of a patch), create and push tag `vX.Y.Z` (CI builds the stable artifact with `MURIS_VERSION=vX.Y.Z`), and **after the release**, bump `VERSION` on `main` to the next dev version (`X.Y.(Z+1)-beta`, e.g. `1.1.6-beta` after `v1.1.5` — CI auto-bumps `main`, or bump it manually if needed or when targeting a non-patch next version).
