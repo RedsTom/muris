@@ -221,6 +221,14 @@ TEST_CASE(ota_manifest_version_and_install_flow) {
     CHECK(OtaManager::is_newer_version("v2.0", "1.9.9"));
     CHECK(!OtaManager::is_newer_version("1.0.0", "1.0.0"));
     CHECK(!OtaManager::is_newer_version("1.0.9", "1.1.0"));
+    CHECK(OtaManager::is_newer_version("4.1.3", "4.1.3-beta"));
+    CHECK(OtaManager::is_newer_version("v4.1.3", "4.1.3-beta"));
+    CHECK(!OtaManager::is_newer_version("4.1.3-beta", "4.1.3"));
+    CHECK(!OtaManager::is_newer_version("4.1.3-beta", "4.1.3-beta"));
+    CHECK(OtaManager::is_newer_version("4.1.4", "4.1.3-beta"));
+    CHECK(!OtaManager::is_newer_version("4.1.2", "4.1.3-beta"));
+    CHECK(OtaManager::is_newer_version("4.1.3-beta.2", "4.1.3-beta.1"));
+    CHECK(OtaManager::is_newer_version("4.1.3-rc.1", "4.1.3-beta"));
 
     MockOtaPlatform platform;
     platform.manifest_body = body;

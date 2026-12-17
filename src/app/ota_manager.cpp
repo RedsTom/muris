@@ -22,11 +22,26 @@ bool is_sha256_hex(const std::string& s) {
     return true;
 }
 
-std::vector<long> version_parts(const std::string& v) {
-    std::vector<long> parts;
+struct ParsedVersion {
+    std::vector<long> core;
+    std::string prerelease;
+};
+
+ParsedVersion parse_version(const std::string& v) {
+    ParsedVersion out;
     std::string clean = v;
     if (!clean.empty() && (clean[0] == 'v' || clean[0] == 'V')) clean.erase(clean.begin());
-    std::stringstream ss(clean);
+
+    const std::size_t plus_pos = clean.find('+');
+    if (plus_pos != std::string::npos) clean.resize(plus_pos);
+
+    const std::size_t dash_pos = clean.find('-');
+    std::string core_str = (dash_pos == std::string::npos) ? clean : clean.substr(0, dash_pos);
+    if (dash_pos != std::string::npos) {
+        out.prerelease = clean.substr(dash_pos + 1);
+    }
+
+    std::stringstream ss(core_str);
     std::string item;
     while (std::getline(ss, item, '.')) {
         long n = 0;
@@ -40,13 +55,45 @@ std::vector<long> version_parts(const std::string& v) {
                     n = std::numeric_limits<long>::max();
                 }
                 any = true;
+            } else {
+                break;
             }
-            else break;
         }
-        parts.push_back(any ? n : 0);
-        if (parts.size() >= 4) break;
+        out.core.push_back(any ? n : 0);
+        if (out.core.size() >= 4) break;
+    }
+    return out;
+}
+
+std::vector<std::string> split_dots(const std::string& s) {
+    std::vector<std::string> parts;
+    std::stringstream ss(s);
+    std::string item;
+    while (std::getline(ss, item, '.')) {
+        parts.push_back(std::move(item));
     }
     return parts;
+}
+
+bool is_all_digits(const std::string& s) {
+    if (s.empty()) return false;
+    for (unsigned char c : s) {
+        if (!std::isdigit(c)) return false;
+    }
+    return true;
+}
+
+long parse_nonneg_long(const std::string& s) {
+    long n = 0;
+    for (char c : s) {
+        const int digit = c - '0';
+        if (n <= (std::numeric_limits<long>::max() - digit) / 10) {
+            n = n * 10 + digit;
+        } else {
+            return std::numeric_limits<long>::max();
+        }
+    }
+    return n;
 }
 
 } // namespace
@@ -70,15 +117,30 @@ bool OtaManager::parse_manifest(const std::string& body, OtaManifest& out) {
 }
 
 bool OtaManager::is_newer_version(const std::string& candidate, const std::string& current) {
-    const auto a = version_parts(candidate);
-    const auto b = version_parts(current);
-    const std::size_t n = a.size() > b.size() ? a.size() : b.size();
+    const ParsedVersion a = parse_version(candidate);
+    const ParsedVersion b = parse_version(current);
+    const std::size_t n = std::max(a.core.size(), b.core.size());
     for (std::size_t i = 0; i < n; ++i) {
-        const long av = i < a.size() ? a[i] : 0;
-        const long bv = i < b.size() ? b[i] : 0;
+        const long av = i < a.core.size() ? a.core[i] : 0;
+        const long bv = i < b.core.size() ? b.core[i] : 0;
         if (av != bv) return av > bv;
     }
-    return false;
+    if (a.prerelease.empty() && b.prerelease.empty()) return false;
+    if (a.prerelease.empty()) return true;   // stable > prerelease (4.1.3 > 4.1.3-beta)
+    if (b.prerelease.empty()) return false;  // prerelease < stable (4.1.3-beta < 4.1.3)
+
+    const auto at = split_dots(a.prerelease);
+    const auto bt = split_dots(b.prerelease);
+    const std::size_t tn = std::min(at.size(), bt.size());
+    for (std::size_t i = 0; i < tn; ++i) {
+        if (at[i] == bt[i]) continue;
+        const bool a_num = is_all_digits(at[i]);
+        const bool b_num = is_all_digits(bt[i]);
+        if (a_num && b_num) return parse_nonneg_long(at[i]) > parse_nonneg_long(bt[i]);
+        if (a_num != b_num) return !a_num; // SemVer: numeric < alphanumeric
+        return at[i] > bt[i];
+    }
+    return at.size() > bt.size();
 }
 
 bool OtaManager::apply_manifest(const std::string& body) {
