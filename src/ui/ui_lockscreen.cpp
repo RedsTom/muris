@@ -24,6 +24,36 @@ constexpr lv_coord_t kSnowLayerH = 560;
 constexpr int16_t kSnowResetY = 545;
 constexpr uint32_t kFxTickMs = 16;
 constexpr int16_t kRainPad = 2;
+constexpr double kTwoPi = 6.28318530717958647692;
+
+lv_color_t star_color_for(uint8_t idx) {
+    switch (idx) {
+        case 1: return lv_color_hex(0xCFE4FF);  // cool blue-white
+        case 2: return lv_color_hex(0xFFF3C4);  // pale gold
+        default: return lv_color_hex(0xF8FAFC); // crisp white
+    }
+}
+
+template <typename StarT>
+lv_area_t star_area(int16_t ox, int16_t oy, const StarT& s) {
+    if (s.sparkle) {
+        const int16_t arm = static_cast<int16_t>(s.size);
+        return {
+            static_cast<int32_t>(ox + s.x - arm),
+            static_cast<int32_t>(oy + s.y - arm),
+            static_cast<int32_t>(ox + s.x + arm),
+            static_cast<int32_t>(oy + s.y + arm),
+        };
+    }
+    const int16_t r_lo = static_cast<int16_t>(s.size / 2);
+    const int16_t r_hi = static_cast<int16_t>(s.size - 1 - r_lo);
+    return {
+        static_cast<int32_t>(ox + s.x - r_lo),
+        static_cast<int32_t>(oy + s.y - r_lo),
+        static_cast<int32_t>(ox + s.x + r_hi),
+        static_cast<int32_t>(oy + s.y + r_hi),
+    };
+}
 
 lv_area_t rain_drop_area(int16_t ox, int16_t oy, int16_t x, int16_t y, int16_t dx, int16_t len) {
     return {
@@ -58,6 +88,8 @@ LockScreenView::LockScreenView(lv_obj_t* parent, app::AppState& state) : state_(
     lv_obj_set_style_bg_opa(root_, LV_OPA_COVER, 0);
     lv_obj_remove_flag(root_, LV_OBJ_FLAG_SCROLLABLE);
 
+    sky_color_ = theme::col_sky_night_sun();
+    build_night_sky_layer();
     build_sun_layer();
     build_rain_layer();
     build_snow_layer();
@@ -122,6 +154,201 @@ void LockScreenView::build_header() {
     lv_obj_set_flex_align(widget_slot_, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_START);
     lv_obj_remove_flag(widget_slot_, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(widget_slot_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void LockScreenView::build_night_sky_layer() {
+    night_sky_layer_ = lv_obj_create(root_);
+    lv_obj_set_size(night_sky_layer_, theme::kScreenWidth, kSnowLayerH);
+    lv_obj_set_pos(night_sky_layer_, 0, 0);
+    lv_obj_set_style_bg_opa(night_sky_layer_, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(night_sky_layer_, 0, 0);
+    lv_obj_set_style_pad_all(night_sky_layer_, 0, 0);
+    lv_obj_remove_flag(night_sky_layer_, static_cast<lv_obj_flag_t>(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
+    lv_obj_add_flag(night_sky_layer_, LV_OBJ_FLAG_HIDDEN);
+
+    star_count_ = 0;
+    std::size_t twinkle_count = 0;
+
+    auto add_star = [&](const Star& s) {
+        if (star_count_ >= kMaxStars) return;
+        stars_[star_count_++] = s;
+        if (s.twinkles) ++twinkle_count;
+    };
+
+    // Two dedicated sparkle stars framing the crescent moon.
+    const Star moon_star_1{
+        static_cast<int16_t>(kMoonCx + 42),
+        static_cast<int16_t>(kMoonCy - 26),
+        5, 2, true, true, 200, 55, 200, 0, 16000
+    };
+    const Star moon_star_2{
+        static_cast<int16_t>(kMoonCx - 44),
+        static_cast<int16_t>(kMoonCy + 28),
+        4, 0, true, true, 185, 65, 185, 24000, 19000
+    };
+    add_star(moon_star_1);
+    add_star(moon_star_2);
+
+    uint32_t seed = 20261217u;
+    auto next_rand = [&seed]() -> uint32_t {
+        seed = seed * 1664525u + 1013904223u;
+        return seed >> 16;
+    };
+
+    auto dist_sq = [](int32_t x1, int32_t y1, int32_t x2, int32_t y2) -> int32_t {
+        const int32_t dx = x1 - x2;
+        const int32_t dy = y1 - y2;
+        return dx * dx + dy * dy;
+    };
+
+    static constexpr int kCols = 11;
+    static constexpr int kRows = 5;
+    static constexpr int16_t kGridX0 = 18;
+    static constexpr int16_t kGridY0 = 56;
+    static constexpr int16_t kCellW = 113;
+    static constexpr int16_t kCellH = 88;
+    static constexpr std::size_t kMaxTwinkles = 16;
+    static constexpr int kMaxGridSparkles = 7;
+    int grid_sparkles = 0;
+
+    for (int r = 0; r < kRows && star_count_ < kMaxStars; ++r) {
+        for (int c = 0; c < kCols && star_count_ < kMaxStars; ++c) {
+            const int16_t x = static_cast<int16_t>(kGridX0 + c * kCellW + 10 + static_cast<int>(next_rand() % (kCellW - 20)));
+            const int16_t y = static_cast<int16_t>(kGridY0 + r * kCellH + 8 + static_cast<int>(next_rand() % (kCellH - 16)));
+
+            // Keep stars clear of the moon disc, cutout, and framing sparkles.
+            if (dist_sq(x, y, kMoonCx, kMoonCy) < 62 * 62) continue;
+            if (dist_sq(x, y, kMoonCx + kMoonCutoutDx, kMoonCy + kMoonCutoutDy) < 36 * 36) continue;
+            if (dist_sq(x, y, moon_star_1.x, moon_star_1.y) < 20 * 20) continue;
+            if (dist_sq(x, y, moon_star_2.x, moon_star_2.y) < 20 * 20) continue;
+
+            const uint32_t color_roll = next_rand() % 100;
+            const uint8_t color_idx = (color_roll < 65) ? 0 : (color_roll < 85 ? 1 : 2);
+
+            const bool want_sparkle = (grid_sparkles < kMaxGridSparkles) && (((r * 3 + c) % 8) == 2);
+            if (want_sparkle) ++grid_sparkles;
+
+            const uint8_t size = want_sparkle
+                ? static_cast<uint8_t>(4 + (next_rand() % 2))
+                : static_cast<uint8_t>(2 + (next_rand() % 3));
+
+            const bool want_twinkle = (twinkle_count < kMaxTwinkles) && (want_sparkle || (next_rand() % 5 == 0));
+            const lv_opa_t base_opa = static_cast<lv_opa_t>(125 + (next_rand() % 91));
+            const lv_opa_t amp_opa = want_twinkle ? static_cast<lv_opa_t>(45 + (next_rand() % 36)) : 0;
+            const uint16_t phase = static_cast<uint16_t>(next_rand());
+            const uint16_t speed = want_twinkle ? static_cast<uint16_t>(12000 + (next_rand() % 14001)) : 0;
+
+            add_star(Star{
+                x, y, size, color_idx, want_sparkle, want_twinkle,
+                base_opa, amp_opa, base_opa, phase, speed
+            });
+        }
+    }
+
+    lv_obj_add_event_cb(night_sky_layer_, [](lv_event_t* e) {
+        static_cast<LockScreenView*>(lv_event_get_user_data(e))->draw_night_sky_layer(e);
+    }, LV_EVENT_DRAW_MAIN, this);
+}
+
+void LockScreenView::draw_night_sky_layer(lv_event_t* e) {
+    if (!night_sky_active_) return;
+    lv_layer_t* layer = lv_event_get_layer(e);
+    if (!layer) return;
+
+    lv_area_t coords;
+    lv_obj_get_coords(night_sky_layer_, &coords);
+    const int16_t ox = static_cast<int16_t>(coords.x1);
+    const int16_t oy = static_cast<int16_t>(coords.y1);
+    const lv_area_t& clip = layer->_clip_area;
+
+    lv_draw_rect_dsc_t dsc;
+    lv_draw_rect_dsc_init(&dsc);
+    dsc.border_width = 0;
+
+    // 1. Stars (drawn before the moon)
+    for (std::size_t i = 0; i < star_count_; ++i) {
+        const auto& s = stars_[i];
+        const lv_area_t box = star_area(ox, oy, s);
+        if (box.x2 < clip.x1 || box.x1 > clip.x2 || box.y2 < clip.y1 || box.y1 > clip.y2) {
+            continue;
+        }
+        dsc.bg_color = star_color_for(s.color_idx);
+        if (!s.sparkle) {
+            dsc.radius = LV_RADIUS_CIRCLE;
+            dsc.bg_opa = s.opa;
+            lv_draw_rect(layer, &dsc, &box);
+        } else {
+            const int32_t cx = ox + s.x;
+            const int32_t cy = oy + s.y;
+            const int32_t arm = s.size;
+            dsc.radius = 0;
+            dsc.bg_opa = static_cast<lv_opa_t>((static_cast<int>(s.opa) * 3) / 4);
+            const lv_area_t hbar{cx - arm, cy, cx + arm, cy};
+            const lv_area_t vbar{cx, cy - arm, cx, cy + arm};
+            lv_draw_rect(layer, &dsc, &hbar);
+            lv_draw_rect(layer, &dsc, &vbar);
+
+            dsc.radius = LV_RADIUS_CIRCLE;
+            dsc.bg_opa = s.opa;
+            const lv_area_t core{cx - 1, cy - 1, cx + 1, cy + 1};
+            lv_draw_rect(layer, &dsc, &core);
+        }
+    }
+
+    // 2. Crescent moon
+    const lv_area_t moon_disc{
+        static_cast<int32_t>(ox + kMoonCx - kMoonRadius),
+        static_cast<int32_t>(oy + kMoonCy - kMoonRadius),
+        static_cast<int32_t>(ox + kMoonCx + kMoonRadius - 1),
+        static_cast<int32_t>(oy + kMoonCy + kMoonRadius - 1),
+    };
+    const lv_area_t moon_cutout{
+        static_cast<int32_t>(ox + kMoonCx + kMoonCutoutDx - kMoonCutoutRadius),
+        static_cast<int32_t>(oy + kMoonCy + kMoonCutoutDy - kMoonCutoutRadius),
+        static_cast<int32_t>(ox + kMoonCx + kMoonCutoutDx + kMoonCutoutRadius - 1),
+        static_cast<int32_t>(oy + kMoonCy + kMoonCutoutDy + kMoonCutoutRadius - 1),
+    };
+    const lv_area_t moon_union{
+        std::min(moon_disc.x1, moon_cutout.x1),
+        std::min(moon_disc.y1, moon_cutout.y1),
+        std::max(moon_disc.x2, moon_cutout.x2),
+        std::max(moon_disc.y2, moon_cutout.y2),
+    };
+    if (moon_union.x2 < clip.x1 || moon_union.x1 > clip.x2 ||
+        moon_union.y2 < clip.y1 || moon_union.y1 > clip.y2) {
+        return;
+    }
+
+    dsc.radius = LV_RADIUS_CIRCLE;
+    dsc.bg_color = lv_color_hex(0xFFF3C4);
+    dsc.bg_opa = LV_OPA_COVER;
+    lv_draw_rect(layer, &dsc, &moon_disc);
+
+    // Subtle craters inside the crescent belly
+    struct Crater { int16_t dx; int16_t dy; int16_t size; };
+    static constexpr Crater kCraters[] = {
+        {-15,  6, 6},
+        { -7, 17, 4},
+        {-19, -5, 4},
+    };
+    dsc.bg_color = lv_color_hex(0xE8D494);
+    dsc.bg_opa = 115;
+    for (const auto& cr : kCraters) {
+        const int16_t r_lo = static_cast<int16_t>(cr.size / 2);
+        const int16_t r_hi = static_cast<int16_t>(cr.size - 1 - r_lo);
+        const lv_area_t cbox{
+            static_cast<int32_t>(ox + kMoonCx + cr.dx - r_lo),
+            static_cast<int32_t>(oy + kMoonCy + cr.dy - r_lo),
+            static_cast<int32_t>(ox + kMoonCx + cr.dx + r_hi),
+            static_cast<int32_t>(oy + kMoonCy + cr.dy + r_hi),
+        };
+        lv_draw_rect(layer, &dsc, &cbox);
+    }
+
+    // Sky-colored cutout circle to carve the crescent
+    dsc.bg_color = sky_color_;
+    dsc.bg_opa = LV_OPA_COVER;
+    lv_draw_rect(layer, &dsc, &moon_cutout);
 }
 
 void LockScreenView::build_sun_layer() {
@@ -482,6 +709,80 @@ void LockScreenView::step_fx() {
         }
     }
 
+    if (night_sky_active_ && night_sky_layer_) {
+        night_twinkle_acc_ms_ += dt_milli;
+        if (night_twinkle_acc_ms_ >= 50) {
+            const int32_t step_ms = night_twinkle_acc_ms_;
+            night_twinkle_acc_ms_ = 0;
+
+            lv_area_t layer_coords;
+            lv_obj_get_coords(night_sky_layer_, &layer_coords);
+            const int16_t ox = static_cast<int16_t>(layer_coords.x1);
+            const int16_t oy = static_cast<int16_t>(layer_coords.y1);
+
+            static constexpr std::size_t kIndividualInvMax = 6;
+            std::array<lv_area_t, kIndividualInvMax> dirty_boxes{};
+            std::size_t dirty_count = 0;
+
+            static constexpr int kStripCount = 4;
+            static constexpr int32_t kStripW = theme::kScreenWidth / kStripCount;
+            std::array<bool, kStripCount> strip_dirty{};
+            std::array<lv_area_t, kStripCount> strip_box{};
+
+            for (std::size_t i = 0; i < star_count_; ++i) {
+                auto& s = stars_[i];
+                if (!s.twinkles) continue;
+
+                s.phase = static_cast<uint16_t>(
+                    s.phase + static_cast<uint32_t>((static_cast<uint64_t>(s.speed) * static_cast<uint64_t>(step_ms)) / 1000ULL)
+                );
+                const double rad = static_cast<double>(s.phase) * (kTwoPi / 65536.0);
+                const long delta = std::lround(std::sin(rad) * static_cast<double>(s.amp_opa));
+                const int raw_opa = static_cast<int>(s.base_opa) + static_cast<int>(delta);
+                const lv_opa_t new_opa = static_cast<lv_opa_t>(std::clamp(raw_opa, 45, 255));
+                if (std::abs(static_cast<int>(new_opa) - static_cast<int>(s.opa)) < 10) continue;
+                s.opa = new_opa;
+
+                const lv_area_t raw_box = star_area(ox, oy, s);
+                const lv_area_t box{
+                    std::max(raw_box.x1 - 1, layer_coords.x1),
+                    std::max(raw_box.y1 - 1, layer_coords.y1),
+                    std::min(raw_box.x2 + 1, layer_coords.x2),
+                    std::min(raw_box.y2 + 1, layer_coords.y2),
+                };
+                if (box.x1 > box.x2 || box.y1 > box.y2) continue;
+
+                if (dirty_count < kIndividualInvMax) {
+                    dirty_boxes[dirty_count] = box;
+                }
+                ++dirty_count;
+
+                const int idx = std::clamp<int>(s.x / kStripW, 0, kStripCount - 1);
+                if (!strip_dirty[idx]) {
+                    strip_dirty[idx] = true;
+                    strip_box[idx] = box;
+                } else {
+                    strip_box[idx].x1 = std::min(strip_box[idx].x1, box.x1);
+                    strip_box[idx].y1 = std::min(strip_box[idx].y1, box.y1);
+                    strip_box[idx].x2 = std::max(strip_box[idx].x2, box.x2);
+                    strip_box[idx].y2 = std::max(strip_box[idx].y2, box.y2);
+                }
+            }
+
+            if (dirty_count > 0 && dirty_count <= kIndividualInvMax) {
+                for (std::size_t i = 0; i < dirty_count; ++i) {
+                    lv_obj_invalidate_area(night_sky_layer_, &dirty_boxes[i]);
+                }
+            } else if (dirty_count > kIndividualInvMax) {
+                for (int i = 0; i < kStripCount; ++i) {
+                    if (strip_dirty[i]) {
+                        lv_obj_invalidate_area(night_sky_layer_, &strip_box[i]);
+                    }
+                }
+            }
+        }
+    }
+
     if (sun_active_ && sun_layer_) {
         sun_angle_acc_ += 80 * dt_milli; // 8 deg/s, in tenths of a degree
         const int new_angle = static_cast<int>((sun_angle_acc_ / 1000) % 3600);
@@ -503,32 +804,37 @@ void LockScreenView::step_fx() {
 void LockScreenView::set_fx_paused(bool paused) {
     if (fx_paused_ == paused) return;
     fx_paused_ = paused;
+    night_twinkle_acc_ms_ = 0;
     if (!fx_timer_) return;
     if (paused) {
         lv_timer_pause(fx_timer_);
         last_fx_ms_ = 0;
-    } else if (sun_active_ || clouds_active_ || rain_active_ || snow_active_) {
+    } else if (night_sky_active_ || sun_active_ || clouds_active_ || rain_active_ || snow_active_) {
         last_fx_ms_ = 0;
         lv_timer_resume(fx_timer_);
     }
 }
 
-void LockScreenView::update_fx_state(bool sun, bool clouds, bool rain, bool snow) {
-    const bool was_animating = sun_active_ || clouds_active_ || rain_active_ || snow_active_;
+void LockScreenView::update_fx_state(bool night_sky, bool sun, bool clouds, bool rain, bool snow) {
+    const bool was_animating = night_sky_active_ || sun_active_ || clouds_active_ || rain_active_ || snow_active_;
     auto toggle = [](lv_obj_t* layer, bool& active, bool want) {
         if (!layer || want == active) return;
         active = want;
         if (want) lv_obj_remove_flag(layer, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(layer, LV_OBJ_FLAG_HIDDEN);
     };
+    toggle(night_sky_layer_, night_sky_active_, night_sky);
     toggle(sun_layer_, sun_active_, sun);
     toggle(cloud_layer_, clouds_active_, clouds);
     toggle(rain_layer_, rain_active_, rain);
     toggle(snow_layer_, snow_active_, snow);
     if (!fx_timer_) return;
-    const bool animating = sun_active_ || clouds_active_ || rain_active_ || snow_active_;
+    const bool animating = night_sky_active_ || sun_active_ || clouds_active_ || rain_active_ || snow_active_;
     if (animating && !fx_paused_) {
-        if (!was_animating) last_fx_ms_ = 0;
+        if (!was_animating) {
+            last_fx_ms_ = 0;
+            night_twinkle_acc_ms_ = 0;
+        }
         lv_timer_resume(fx_timer_);
     } else {
         lv_timer_pause(fx_timer_);
@@ -572,7 +878,8 @@ void LockScreenView::sync(app::AppState& state) {
 
     const int sky_key = (night ? 2 : 0) + (stormy ? 1 : 0);
     if (sky_key != last_sky_key_) {
-        lv_obj_set_style_bg_color(root_, sky_color_for(night, w.condition), 0);
+        sky_color_ = sky_color_for(night, w.condition);
+        lv_obj_set_style_bg_color(root_, sky_color_, 0);
         last_sky_key_ = sky_key;
     }
     const int mountain_key = night ? 1 : 0;
@@ -583,6 +890,7 @@ void LockScreenView::sync(app::AppState& state) {
 
     const bool avail = w.available;
     const auto cond = w.condition;
+    const bool want_night_sky = night && (!avail || !stormy);
     const bool want_sun = avail && !night &&
         (cond == app::WeatherCondition::Sunny || cond == app::WeatherCondition::PartlyCloudy);
     const bool want_clouds = avail &&
@@ -591,7 +899,7 @@ void LockScreenView::sync(app::AppState& state) {
     const bool want_rain = avail &&
         (cond == app::WeatherCondition::Rainy || cond == app::WeatherCondition::RainThunder);
     const bool want_snow = avail && cond == app::WeatherCondition::Snowy;
-    update_fx_state(want_sun, want_clouds, want_rain, want_snow);
+    update_fx_state(want_night_sky, want_sun, want_clouds, want_rain, want_snow);
 
     rebuild_widget(state);
 }
